@@ -1,5 +1,8 @@
 package com.catalog_service.demo.dto;
 
-public record ProductResponse(String name, double price) {
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+public record ProductResponse(String name, BigDecimal price, String type, String currency, String status, LocalDate created_at) {
 
 }

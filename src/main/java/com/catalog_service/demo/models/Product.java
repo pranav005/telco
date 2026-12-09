@@ -1,5 +1,8 @@
 package com.catalog_service.demo.models;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -11,21 +14,29 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String name;
-    private double price;
+    private BigDecimal price;
+    private String type;
+    private String currency;
+    private String status;
+    private LocalDate created_at;
 
     protected Product() {
     }
 
-    public Product(String name, double price) {
+    public Product(String name, BigDecimal price, String type, String currency, String status, LocalDate created_at) {
         this.name = name;
         this.price = price;
+        this.type = type;
+        this.currency = currency;
+        this.status = status;
+        this.created_at = created_at;
     }
 
     public String getName() {
         return name;
     }
 
-    public double getPrice() {
+    public BigDecimal getPrice() {
         return price;
     }
 
@@ -33,7 +44,23 @@ public class Product {
         this.name = name;
     }
 
-    public void setPrice(double price) {
+    public void setPrice(BigDecimal price) {
         this.price = price;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public LocalDate getCreated_at() {
+        return created_at;
     }
 }
