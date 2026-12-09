@@ -32,6 +32,10 @@ public class Product {
         this.created_at = created_at;
     }
 
+    public Long getId() {
+        return id;
+    }
+    
     public String getName() {
         return name;
     }
