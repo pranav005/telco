@@ -1,5 +1,6 @@
 package com.catalog_service.demo.controller;
 
+import java.net.URI;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,16 +31,16 @@ public class ProductController {
     }
 
     @PostMapping
-    public ResponseEntity<String> addProduct(@Valid @RequestBody ProductRequest productRequest) {
-        productService.createProduct(productRequest);
-        return ResponseEntity.ok("Product added: " + productRequest.name() + " with price: " + productRequest.price());
+    public ResponseEntity<ProductResponse> addProduct(@Valid @RequestBody ProductRequest productRequest) {
+        ProductResponse productResponse = productService.createProduct(productRequest);
+        return ResponseEntity.created(URI.create("/products/" + productResponse.id())).body(productResponse);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<String> getProductById(@PathVariable Long id) {
+    public ResponseEntity<ProductResponse> getProductById(@PathVariable Long id) {
         ProductResponse productResponse = productService.getProductById(id);
         if (productResponse != null) {
-            return ResponseEntity.ok().body("Product found: " + productResponse.name() + " with price: " + productResponse.price());
+            return ResponseEntity.ok().body(productResponse);
         } else {
             return ResponseEntity.notFound().build();
         }

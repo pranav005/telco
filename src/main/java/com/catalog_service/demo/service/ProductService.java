@@ -33,7 +33,7 @@ public class ProductService {
             .orElse(null);
     }
 
-    public void createProduct(ProductRequest productRequest) {
+    public ProductResponse createProduct(ProductRequest productRequest) {
         
         String status = productRequest.status();
         if (ProductStatus.NEW.name().equals(status)) {
@@ -49,10 +49,8 @@ public class ProductService {
 
         Product product = new Product(productRequest.name(), productRequest.price(), productRequest.type(), productRequest.currency(), status, java.time.LocalDate.now());
 
-        if(product.getPrice().compareTo(java.math.BigDecimal.ZERO) >= 0) {
-            productRepository.save(product);
-        } else {
-            throw new IllegalArgumentException("Price cannot be negative");
-        }
+        product = productRepository.save(product);
+        return new ProductResponse(product.getId(), product.getName(), product.getPrice(), product.getType(), product.getCurrency());
+
     }
 }
