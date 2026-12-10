@@ -32,7 +32,7 @@ public class ProductController {
 
     @PostMapping
     public ResponseEntity<ProductResponse> addProduct(@Valid @RequestBody ProductRequest productRequest) {
-        ProductResponse productResponse = productService.createProduct(productRequest);
+        ProductResponse productResponse = productService.createProduct(productRequest); 
         return ResponseEntity.created(URI.create("/products/" + productResponse.id())).body(productResponse);
     }
 
