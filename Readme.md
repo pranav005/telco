@@ -12,7 +12,7 @@
     2. Make sure you have Docker installed and running on your machine.
     3. Build the Docker image by running the following command in the root directory of the project:
     ```
-    docker build -t catalog-service .
+    docker compose up -d --build
     ```
 
 4. API Endpoints:

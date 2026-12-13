@@ -12,7 +12,7 @@ services:
       interval: 5s
       retries: 10
   
-  app:
+  catalog:
     build: .
     ports:
       - "8080:8080"
