@@ -1,4 +1,4 @@
-package com.demo.order_service;
+package com.order_service.demo;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

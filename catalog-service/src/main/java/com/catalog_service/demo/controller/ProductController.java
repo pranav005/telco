@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.catalog_service.demo.dto.GetProductsRequest;
 import com.catalog_service.demo.dto.ProductRequest;
 import com.catalog_service.demo.dto.ProductResponse;
 import com.catalog_service.demo.service.ProductService;
@@ -42,6 +43,16 @@ public class ProductController {
         if (productResponse != null) {
             return ResponseEntity.ok().body(productResponse);
         } else {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    @PostMapping("/search")
+    public ResponseEntity<List<ProductResponse>> getProductsList(@RequestBody GetProductsRequest getProductsRequest){
+        List<ProductResponse> products = productService.getProductByIds(getProductsRequest.products());
+        if(null != products && !products.isEmpty()){
+            return ResponseEntity.ok().body(products);
+        }else{
             return ResponseEntity.notFound().build();
         }
     }

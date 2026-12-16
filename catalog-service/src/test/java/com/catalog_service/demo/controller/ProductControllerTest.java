@@ -34,7 +34,7 @@ class ProductControllerTest {
     @Test
     void createReturnsCreatedAndLocation() throws Exception {
         when(service.createProduct(any(ProductRequest.class)))
-                .thenReturn(new ProductResponse(42L, "Phone", new BigDecimal("199.99"), "DEVICE", "USD"));
+                .thenReturn(new ProductResponse(42L, "Phone", new BigDecimal("199.99"), "DEVICE", "USD","NEW"));
 
         mockMvc.perform(post("/products")
                         .contentType(MediaType.APPLICATION_JSON)

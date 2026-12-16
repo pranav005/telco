@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.catalog_service.demo.exception.InvalidProductTypeException;
+import com.catalog_service.demo.exception.ProductsNotFoundException;
 
 @RestControllerAdvice(assignableTypes = ProductController.class)
 public class ProductExceptionHandler {
@@ -25,5 +26,10 @@ public class ProductExceptionHandler {
     @ExceptionHandler(InvalidProductTypeException.class)
     public ResponseEntity<Map<String, String>> handleInvalidProductType1(InvalidProductTypeException exception) {
         return ResponseEntity.badRequest().body(Map.of("type", exception.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidProductTypeException.class)
+    public ResponseEntity<Map<String, String>> handleProductNotFoundException(ProductsNotFoundException exception) {
+        return ResponseEntity.badRequest().body(Map.of("Products not found:", exception.getMessage()));
     }
 }
