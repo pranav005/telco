@@ -20,6 +20,7 @@ import com.order_service.demo.dto.OrderResponse;
 import com.order_service.demo.dto.OrderStatus;
 import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.exception.OrderNotFoundException;
+import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 import com.order_service.demo.models.Order;
 import com.order_service.demo.models.OrderItem;
 import com.order_service.demo.repo.OrderRepository;
@@ -110,6 +111,8 @@ public class OrderService {
     public OrderResponse cancelOrder(Long orderId){
         Order order = orderRepository.findById(orderId)
                     .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
+
+        checkOrderStatus(order);
         OrderResponse resp;
         if(null != order){        
             order.setStatus(OrderStatus.CANCELLED);
@@ -130,7 +133,7 @@ public class OrderService {
     }
 
     private void checkOrderStatus(Order order){
-        if(!OrderConstants.ALLOWED_ORDER_STATUS_FOR_CANCELLATION.contains(order.getStatus())){
+        if(!OrderConstants.ALLOWED_ORDER_STATUS_FOR_CANCELLATION.contains(order.getStatus().toString())){
             throw new OrderStatusInvalidForCancellation("Status invalid for cancellation : "+order.getStatus());
         }
     }

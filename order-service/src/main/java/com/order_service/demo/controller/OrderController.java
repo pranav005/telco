@@ -32,7 +32,7 @@ public class OrderController {
         return ResponseEntity.ok().body(response);
     }
 
-    @GetMapping("/{id}/cancel")
+    @PostMapping("/{id}/cancel")
     public ResponseEntity<OrderResponse> cancelOrder(@PathVariable Long id){
         OrderResponse response = orderService.cancelOrder(id);
         return ResponseEntity.ok().body(response);

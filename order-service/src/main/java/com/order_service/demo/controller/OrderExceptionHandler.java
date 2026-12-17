@@ -29,6 +29,7 @@ public class OrderExceptionHandler {
         return ResponseEntity.notFound().build();
     }
 
+    @ExceptionHandler(OrderStatusInvalidForCancellation.class)
     public ResponseEntity<String> handleOrderStatusInvalidForCancellation(OrderStatusInvalidForCancellation exception){
         return ResponseEntity.ok().body(exception.getMessage());
     }
