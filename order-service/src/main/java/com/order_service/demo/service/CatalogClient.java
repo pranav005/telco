@@ -26,7 +26,7 @@ public class CatalogClient {
     public List<CatalogProduct> getCatalogProduct(List<Long> productIds){
         try{
             return restClient.post()
-                    .uri("/search")
+                    .uri("/products/search")
                     .body(new SearchProductsRequest(productIds))
                     .retrieve()
                     .onStatus(status->status.value()==404, (request, response) -> {

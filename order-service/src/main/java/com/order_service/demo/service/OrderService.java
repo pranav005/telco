@@ -1,5 +1,6 @@
 package com.order_service.demo.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -10,8 +11,11 @@ import org.springframework.stereotype.Service;
 
 import com.order_service.demo.dto.CatalogProduct;
 import com.order_service.demo.dto.OrderItemRequest;
+import com.order_service.demo.dto.OrderItemResponse;
 import com.order_service.demo.dto.OrderRequest;
 import com.order_service.demo.dto.OrderResponse;
+import com.order_service.demo.dto.OrderStatus;
+import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.models.Order;
 import com.order_service.demo.models.OrderItem;
 import com.order_service.demo.repo.OrderRepository;
@@ -25,15 +29,15 @@ public class OrderService {
     @Autowired
     CatalogClient catalogClient;
 
-    public OrderResponse createOrder(OrderRequest orderRequest){
-        OrderResponse orderResponse = new OrderResponse();
-        
-        Order order = new Order();
-        List<Long> productIds = orderRequest.items().stream().
-                                map(OrderItemRequest::productId)
-                                .toList();
-                                
+    public OrderResponse createOrder(OrderRequest orderRequest) {
+        List<Long> productIds = orderRequest.items().stream()
+                .map(OrderItemRequest::productId)
+                .toList();
+
         List<CatalogProduct> products = callGetProducts(productIds);
+        if (products == null || products.isEmpty()) {
+            throw new CatalogNotFoundException("productIds are invalid");
+        }
 
         Map<Long, Integer> quantityByProductId = new HashMap<>();
         for (OrderItemRequest item : orderRequest.items()) {
@@ -45,19 +49,22 @@ public class OrderService {
             quantityByProduct.put(product, quantityByProductId.get(product.id()));
         }
 
-        if(null != products && !products.isEmpty()){
-            order.setCustomerId(orderRequest.customerId());
-            order.setCreatedAt(LocalDateTime.now());
-            order.setUpdatedAt(LocalDateTime.now());
-            order.setCurrency("INR");
+        LocalDateTime now = LocalDateTime.now();
+        Order order = new Order(orderRequest.customerId(), OrderStatus.PLACED,
+                BigDecimal.ZERO, "INR", null, now, now);
+        quantityByProduct.forEach((product, quantity) -> {
+            OrderItem orderItem = new OrderItem(order, product.id(), product.name(), quantity, product.price());
+            order.addItem(orderItem);
+        });
 
-            quantityByProduct.forEach((key,value)->{
-                OrderItem orderItem = new OrderItem(order, key.id(), key.name(), value, key.price());
-                order.addItem(orderItem);
-            });
-        }
-        orderRepository.save(order);
-        return orderResponse;
+        Order savedOrder = orderRepository.save(order);
+        List<OrderItemResponse> items = savedOrder.getOrderItems().stream()
+                .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
+                        item.getUnitPrice(), item.getQuantity()))
+                .toList();
+
+        return new OrderResponse(savedOrder.getId(), savedOrder.getTotal(), savedOrder.getStatus(),
+                savedOrder.getCurrency(), items);
     }
 
     private List<CatalogProduct> callGetProducts(List<Long> productIds){

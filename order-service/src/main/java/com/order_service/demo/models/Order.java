@@ -11,6 +11,8 @@ import com.order_service.demo.dto.OrderStatus;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -23,6 +25,7 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String customerId;
+    @Enumerated(EnumType.STRING)
     private OrderStatus status;
     private BigDecimal total;
     private String currency;
@@ -58,6 +61,10 @@ public class Order {
 
     public void setCustomerId(String customerId){
         this.customerId=customerId;
+    }
+
+    public Long getId() {
+        return id;
     }
 
     public List<OrderItem> getOrderItems() {
