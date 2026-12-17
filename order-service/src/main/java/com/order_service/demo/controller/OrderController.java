@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -20,18 +21,20 @@ public class OrderController {
     OrderService orderService;
 
     @PostMapping
-    public ResponseEntity<OrderResponse> createOrder(OrderRequest orderRequest){
+    public ResponseEntity<OrderResponse> createOrder(@RequestBody OrderRequest orderRequest){
         OrderResponse response = orderService.createOrder(orderRequest);
         return ResponseEntity.ok().body(response);
     }
 
     @GetMapping("/{id}")
-    public OrderResponse getOrderDetails(@PathVariable String id){
-        return null;
+    public ResponseEntity<OrderResponse> getOrderDetails(@PathVariable Long id){
+        OrderResponse response = orderService.getOrderDetails(id);
+        return ResponseEntity.ok().body(response);
     }
 
-    @PostMapping("/{id}/cancel")
-    public OrderResponse cancelOrder(@PathVariable String id){
-        return null;
+    @GetMapping("/{id}/cancel")
+    public ResponseEntity<OrderResponse> cancelOrder(@PathVariable Long id){
+        OrderResponse response = orderService.cancelOrder(id);
+        return ResponseEntity.ok().body(response);
     }
 }

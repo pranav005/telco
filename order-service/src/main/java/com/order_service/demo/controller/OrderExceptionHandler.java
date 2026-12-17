@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.exception.CatalogUnavailableException;
+import com.order_service.demo.exception.OrderNotFoundException;
 
 @RestControllerAdvice(assignableTypes = {OrderController.class})
 public class OrderExceptionHandler {
@@ -20,5 +21,10 @@ public class OrderExceptionHandler {
     @ExceptionHandler(CatalogUnavailableException.class)
     public ResponseEntity<String> handleCatalogUnavailableException(CatalogUnavailableException exception){
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(exception.getMessage());
+    }
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ResponseEntity<String> handleOrderNotFoundException(OrderNotFoundException exception){
+        return ResponseEntity.notFound().build();
     }
 }

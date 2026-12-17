@@ -56,6 +56,10 @@ public class Order {
         this.updatedAt = updatedAt;
     }
 
+    public void setStatus(OrderStatus status){
+        this.status=status;
+    }
+    
     public void setCurrency(String currency){
         this.currency = currency;
     }

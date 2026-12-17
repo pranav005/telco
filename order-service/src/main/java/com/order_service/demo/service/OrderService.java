@@ -17,6 +17,7 @@ import com.order_service.demo.dto.OrderRequest;
 import com.order_service.demo.dto.OrderResponse;
 import com.order_service.demo.dto.OrderStatus;
 import com.order_service.demo.exception.CatalogNotFoundException;
+import com.order_service.demo.exception.OrderNotFoundException;
 import com.order_service.demo.models.Order;
 import com.order_service.demo.models.OrderItem;
 import com.order_service.demo.repo.OrderRepository;
@@ -71,5 +72,44 @@ public class OrderService {
     private List<CatalogProduct> callGetProducts(List<Long> productIds){
         List<CatalogProduct> products = catalogClient.getCatalogProduct(productIds);
         return products;    
+    }
+
+    public OrderResponse getOrderDetails(Long orderId){
+        Order order = orderRepository.findById(orderId).get();
+        OrderResponse resp;
+        if(null != order){        
+            List<OrderItemResponse> items = order.getOrderItems().stream()
+                .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
+                        item.getUnitPrice(), item.getQuantity()))
+                .toList();
+
+            resp = new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
+                order.getCurrency(), items);
+            
+            return resp;
+        }else{
+            throw new OrderNotFoundException("Order not found for orderId: "+orderId);
+        }
+    }
+
+    public OrderResponse cancelOrder(Long orderId){
+        Order order = orderRepository.findById(orderId).get();
+        OrderResponse resp;
+        if(null != order){        
+            order.setStatus(OrderStatus.CANCELLED);
+            orderRepository.save(order);
+            
+            List<OrderItemResponse> items = order.getOrderItems().stream()
+                .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
+                        item.getUnitPrice(), item.getQuantity()))
+                .toList();
+                
+            resp = new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
+                order.getCurrency(), items);
+            
+            return resp;
+        }else{
+            throw new OrderNotFoundException("Order not found for orderId: "+orderId);
+        }
     }
 }
