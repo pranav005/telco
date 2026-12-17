@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import com.catalog_service.demo.dto.ProductRequest;
 import com.catalog_service.demo.dto.ProductResponse;
 import com.catalog_service.demo.exception.InvalidProductTypeException;
-import com.catalog_service.demo.exception.ProductsNotFoundException;
 import com.catalog_service.demo.models.Product;
 import com.catalog_service.demo.models.ProductStatus;
 import com.catalog_service.demo.models.ProductType;
@@ -44,13 +43,7 @@ public class ProductService {
     public List<ProductResponse> getProductByIds(List<Long> products){
         List<ProductResponse> responseList = new ArrayList<>();
         responseList = searchProducts(products);
-        if(null != responseList && !responseList.isEmpty()){
-            return responseList;
-        }else{
-            throw new ProductsNotFoundException(products.stream()
-                                                        .map(String::valueOf)
-                                                        .collect(Collectors.joining(", ", "[", "]")));
-        }
+        return responseList;
     }
 
     public ProductResponse createProduct(ProductRequest productRequest) {

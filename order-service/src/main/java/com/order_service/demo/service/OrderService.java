@@ -3,6 +3,7 @@ package com.order_service.demo.service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,7 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.order_service.demo.constants.OrderConstants;
 import com.order_service.demo.dto.CatalogProduct;
 import com.order_service.demo.dto.OrderItemRequest;
 import com.order_service.demo.dto.OrderItemResponse;
@@ -35,11 +37,13 @@ public class OrderService {
         List<Long> productIds = orderRequest.items().stream()
                 .map(OrderItemRequest::productId)
                 .toList();
-
+        
         List<CatalogProduct> products = callGetProducts(productIds);
         if (products == null || products.isEmpty()) {
             throw new CatalogNotFoundException("productIds are invalid");
         }
+
+        compareAndCheckForMissingProducts(productIds, products.stream().map(CatalogProduct::id).toList());
 
         Map<Long, Integer> quantityByProductId = new HashMap<>();
         for (OrderItemRequest item : orderRequest.items()) {
@@ -69,13 +73,24 @@ public class OrderService {
                 savedOrder.getCurrency(), items);
     }
 
+    private void compareAndCheckForMissingProducts(List<Long> reqProductIds, List<Long> fetchedProductIds){
+        List<Long> missingIds = new ArrayList<>();
+        missingIds = reqProductIds.stream().filter(id -> !fetchedProductIds.contains(id)).toList();
+        if(!missingIds.isEmpty()){
+            throw new CatalogNotFoundException("Products not found for these Ids :"+missingIds.stream()
+                                                                                        .map(String::valueOf)
+                                                                                        .toString());
+        }
+    }
+
     private List<CatalogProduct> callGetProducts(List<Long> productIds){
         List<CatalogProduct> products = catalogClient.getCatalogProduct(productIds);
         return products;    
     }
 
     public OrderResponse getOrderDetails(Long orderId){
-        Order order = orderRepository.findById(orderId).get();
+        Order order = orderRepository.findById(orderId)
+                        .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
         OrderResponse resp;
         if(null != order){        
             List<OrderItemResponse> items = order.getOrderItems().stream()
@@ -93,7 +108,8 @@ public class OrderService {
     }
 
     public OrderResponse cancelOrder(Long orderId){
-        Order order = orderRepository.findById(orderId).get();
+        Order order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
         OrderResponse resp;
         if(null != order){        
             order.setStatus(OrderStatus.CANCELLED);
@@ -103,13 +119,19 @@ public class OrderService {
                 .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
                         item.getUnitPrice(), item.getQuantity()))
                 .toList();
-                
+
             resp = new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
                 order.getCurrency(), items);
             
             return resp;
         }else{
             throw new OrderNotFoundException("Order not found for orderId: "+orderId);
+        }
+    }
+
+    private void checkOrderStatus(Order order){
+        if(!OrderConstants.ALLOWED_ORDER_STATUS_FOR_CANCELLATION.contains(order.getStatus())){
+            throw new OrderStatusInvalidForCancellation("Status invalid for cancellation : "+order.getStatus());
         }
     }
 }

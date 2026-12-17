@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.exception.CatalogUnavailableException;
 import com.order_service.demo.exception.OrderNotFoundException;
+import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 
 @RestControllerAdvice(assignableTypes = {OrderController.class})
 public class OrderExceptionHandler {
@@ -26,5 +27,9 @@ public class OrderExceptionHandler {
     @ExceptionHandler(OrderNotFoundException.class)
     public ResponseEntity<String> handleOrderNotFoundException(OrderNotFoundException exception){
         return ResponseEntity.notFound().build();
+    }
+
+    public ResponseEntity<String> handleOrderStatusInvalidForCancellation(OrderStatusInvalidForCancellation exception){
+        return ResponseEntity.ok().body(exception.getMessage());
     }
 }
