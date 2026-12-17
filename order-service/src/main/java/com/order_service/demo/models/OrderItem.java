@@ -30,6 +30,8 @@ public class OrderItem {
         this.unitPrice = unitPrice;
     }
 
+    protected OrderItem() {}
+    
     public void setOrder(Order order) {
         this.order = order;
     }

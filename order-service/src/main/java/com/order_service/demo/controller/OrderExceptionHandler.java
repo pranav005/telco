@@ -1,14 +1,14 @@
 package com.order_service.demo.controller;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.exception.CatalogUnavailableException;
-import com.order_service.demo.service.CatalogClient;
 
-@RestControllerAdvice(assignableTypes = {CatalogClient.class})
+@RestControllerAdvice(assignableTypes = {OrderController.class})
 public class OrderExceptionHandler {
 
 
@@ -19,6 +19,6 @@ public class OrderExceptionHandler {
 
     @ExceptionHandler(CatalogUnavailableException.class)
     public ResponseEntity<String> handleCatalogUnavailableException(CatalogUnavailableException exception){
-        return ResponseEntity.internalServerError().body(exception.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(exception.getMessage());
     }
 }

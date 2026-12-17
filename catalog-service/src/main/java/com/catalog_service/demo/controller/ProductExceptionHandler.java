@@ -28,7 +28,7 @@ public class ProductExceptionHandler {
         return ResponseEntity.badRequest().body(Map.of("type", exception.getMessage()));
     }
 
-    @ExceptionHandler(InvalidProductTypeException.class)
+    @ExceptionHandler(ProductsNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleProductNotFoundException(ProductsNotFoundException exception) {
         return ResponseEntity.badRequest().body(Map.of("Products not found:", exception.getMessage()));
     }

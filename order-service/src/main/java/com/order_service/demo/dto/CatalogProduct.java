@@ -6,6 +6,6 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CatalogProduct(Long id, String name, BigDecimal price,
-                             String currency, String status) {
+                             String currency, String productStatus) {
 
 }

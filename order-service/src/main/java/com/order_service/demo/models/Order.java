@@ -1,6 +1,7 @@
 package com.order_service.demo.models;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,8 +31,8 @@ public class Order {
     private BigDecimal total;
     private String currency;
     private String idempotencyKey;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private LocalDate createdAt;
+    private LocalDate updatedAt;
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderItem> orderItems = new ArrayList<>();
 
@@ -45,7 +46,7 @@ public class Order {
 
     }
 
-    public Order(String customerId, OrderStatus status, BigDecimal total, String currency, String idempotencyKey, LocalDateTime createdAt, LocalDateTime updatedAt) {
+    public Order(String customerId, OrderStatus status, BigDecimal total, String currency, String idempotencyKey, LocalDate createdAt, LocalDate updatedAt) {
         this.customerId = customerId;
         this.status = status;
         this.total = total;
@@ -87,11 +88,11 @@ public class Order {
         return status;
     }
 
-    public void setCreatedAt(LocalDateTime createdAt){
+    public void setCreatedAt(LocalDate createdAt){
         this.createdAt = createdAt;
     }
 
-    public void setUpdatedAt(LocalDateTime updatedAt){
+    public void setUpdatedAt(LocalDate updatedAt){
         this.updatedAt = updatedAt;
     }
 }

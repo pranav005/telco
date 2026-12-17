@@ -1,6 +1,7 @@
 package com.order_service.demo.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -49,7 +50,7 @@ public class OrderService {
             quantityByProduct.put(product, quantityByProductId.get(product.id()));
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate now = LocalDate.now();
         Order order = new Order(orderRequest.customerId(), OrderStatus.PLACED,
                 BigDecimal.ZERO, "INR", null, now, now);
         quantityByProduct.forEach((product, quantity) -> {
