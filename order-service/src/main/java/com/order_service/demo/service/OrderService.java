@@ -78,9 +78,7 @@ public class OrderService {
         List<Long> missingIds = new ArrayList<>();
         missingIds = reqProductIds.stream().filter(id -> !fetchedProductIds.contains(id)).toList();
         if(!missingIds.isEmpty()){
-            throw new CatalogNotFoundException("Products not found for these Ids :"+missingIds.stream()
-                                                                                        .map(String::valueOf)
-                                                                                        .toString());
+            throw new CatalogNotFoundException("Products not found for these Ids :"+missingIds);
         }
     }
 

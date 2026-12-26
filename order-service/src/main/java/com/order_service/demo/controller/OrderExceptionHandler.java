@@ -26,11 +26,11 @@ public class OrderExceptionHandler {
 
     @ExceptionHandler(OrderNotFoundException.class)
     public ResponseEntity<String> handleOrderNotFoundException(OrderNotFoundException exception){
-        return ResponseEntity.notFound().build();
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(exception.getMessage());
     }
 
     @ExceptionHandler(OrderStatusInvalidForCancellation.class)
     public ResponseEntity<String> handleOrderStatusInvalidForCancellation(OrderStatusInvalidForCancellation exception){
-        return ResponseEntity.ok().body(exception.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
     }
 }
