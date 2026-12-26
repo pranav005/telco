@@ -131,7 +131,7 @@ public class OrderService {
     }
 
     private void checkOrderStatus(Order order){
-        if(!OrderConstants.ALLOWED_ORDER_STATUS_FOR_CANCELLATION.contains(order.getStatus().toString())){
+        if(!OrderConstants.ALLOWED_ORDER_STATUS_FOR_CANCELLATION.contains(order.getStatus())){
             throw new OrderStatusInvalidForCancellation("Status invalid for cancellation : "+order.getStatus());
         }
     }
