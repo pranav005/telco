@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -34,6 +35,9 @@ class OrderServiceCancelTest {
     @Mock
     CatalogClient catalogClient;
 
+    @Mock
+    OrderOutbox orderOutbox;
+
     @InjectMocks
     OrderService orderService;
 
@@ -51,6 +55,7 @@ class OrderServiceCancelTest {
 
         assertEquals(OrderStatus.CANCELLED, response.status());
         verify(orderRepository).save(order);
+        verify(orderOutbox).orderCancelled(order);
     }
 
     @ParameterizedTest
@@ -60,5 +65,6 @@ class OrderServiceCancelTest {
 
         assertThrows(OrderStatusInvalidForCancellation.class, () -> orderService.cancelOrder(1L));
         verify(orderRepository, never()).save(any());
+        verifyNoInteractions(orderOutbox);
     }
 }

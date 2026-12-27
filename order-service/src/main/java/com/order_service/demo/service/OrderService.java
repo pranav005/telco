@@ -11,6 +11,7 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import com.order_service.demo.constants.OrderConstants;
 import com.order_service.demo.dto.CatalogProduct;
@@ -36,6 +37,14 @@ public class OrderService {
     @Autowired
     CatalogClient catalogClient;
 
+    @Autowired
+    OrderOutbox orderOutbox;
+
+    @Autowired
+    TransactionOperations transactionOperations;
+
+    // Not @Transactional: the catalog lookup is a remote call and must not hold a database
+    // connection while it waits. Only saving the order and its event share a transaction.
     public OrderResponse createOrder(OrderRequest orderRequest) {
         List<Long> productIds = orderRequest.items().stream()
                 .map(OrderItemRequest::productId)
@@ -67,7 +76,11 @@ public class OrderService {
             order.addItem(orderItem);
         });
 
-        return toResponse(orderRepository.save(order));
+        return transactionOperations.execute(status -> {
+            Order saved = orderRepository.save(order);
+            orderOutbox.orderPlaced(saved);
+            return toResponse(saved);
+        });
     }
 
     // An order has a single currency, so every product in it must be priced in the same one.
@@ -102,6 +115,7 @@ public class OrderService {
         checkOrderStatus(order);
         order.setStatus(OrderStatus.CANCELLED);
         orderRepository.save(order);
+        orderOutbox.orderCancelled(order);
         return toResponse(order);
     }
 
