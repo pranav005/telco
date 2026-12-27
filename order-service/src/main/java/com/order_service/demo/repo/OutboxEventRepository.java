@@ -11,9 +11,11 @@ import com.order_service.demo.models.OutboxEvent;
 @Repository
 public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> {
 
-    // Locks the batch for the caller's transaction. SKIP LOCKED lets several service
-    // instances relay at once without publishing the same row twice. Aggregates with a
-    // parked (failed) event are left out, so their later events stay behind it in order.
+    // Locks the batch for the caller's transaction. SKIP LOCKED keeps concurrent relays from
+    // publishing the same row twice, but per-order ordering assumes a single relaying
+    // instance: a second relay could skip an order's locked event and send a later one
+    // first. Aggregates with a parked (failed) event are left out, so their later events
+    // stay behind it in order.
     @Query(value = """
             SELECT * FROM outbox_events o
             WHERE o.sent_at IS NULL AND o.failed_at IS NULL

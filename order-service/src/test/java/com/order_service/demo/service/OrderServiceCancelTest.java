@@ -49,7 +49,7 @@ class OrderServiceCancelTest {
     @Test
     void placedOrderCanBeCancelled() {
         Order order = orderWithStatus(OrderStatus.PLACED);
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(order));
 
         OrderResponse response = orderService.cancelOrder(1L);
 
@@ -61,7 +61,7 @@ class OrderServiceCancelTest {
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = { "CONFIRMED", "CANCELLED" })
     void nonPlacedOrderCannotBeCancelled(OrderStatus status) {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(orderWithStatus(status)));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(orderWithStatus(status)));
 
         assertThrows(OrderStatusInvalidForCancellation.class, () -> orderService.cancelOrder(1L));
         verify(orderRepository, never()).save(any());

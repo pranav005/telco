@@ -16,6 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -31,7 +35,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -41,6 +47,7 @@ import com.order_service.demo.dto.CatalogProduct;
 import com.order_service.demo.dto.OrderItemRequest;
 import com.order_service.demo.dto.OrderRequest;
 import com.order_service.demo.exception.MixedCurrencyException;
+import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 import com.order_service.demo.models.OutboxEvent;
 import com.order_service.demo.repo.OutboxEventRepository;
 import com.order_service.demo.service.CatalogClient;
@@ -81,6 +88,9 @@ class OrderOutboxIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     KafkaConsumer<String, String> consumer;
 
@@ -225,6 +235,28 @@ class OrderOutboxIntegrationTest {
 
         assertEquals("PLACED", jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, orderId));
         assertEquals(List.of("OrderPlaced"), outboxRows().stream().map(r -> r.get("event_type")).toList());
+    }
+
+    // A second cancel racing the first must wait for it and then see the order already
+    // cancelled, so only one OrderCancelled event is ever written.
+    @Test
+    void concurrentCancelsOfOneOrderWriteASingleOrderCancelledEvent() throws Exception {
+        catalogHas(1, "USD");
+        Long orderId = orderService.createOrder(orderFor(1)).orderId();
+        List<CompletableFuture<Void>> secondCancel = new java.util.ArrayList<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            orderService.cancelOrder(orderId);
+            secondCancel.add(CompletableFuture.runAsync(() -> orderService.cancelOrder(orderId)));
+            assertThrows(TimeoutException.class, () -> secondCancel.get(0).get(1, TimeUnit.SECONDS),
+                    "second cancel must wait while the first is uncommitted");
+        });
+
+        ExecutionException failure = assertThrows(ExecutionException.class,
+                () -> secondCancel.get(0).get(10, TimeUnit.SECONDS));
+        assertEquals(OrderStatusInvalidForCancellation.class, failure.getCause().getClass());
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, orderId));
+        assertEquals(List.of("OrderPlaced", "OrderCancelled"), outboxRows().stream().map(r -> r.get("event_type")).toList());
     }
 
     // The catalog call can take seconds; it must not hold a pooled database connection

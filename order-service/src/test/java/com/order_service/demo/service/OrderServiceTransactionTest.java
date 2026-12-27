@@ -124,7 +124,7 @@ class OrderServiceTransactionTest {
 
     @Test
     void failedOrderCancelledEventWriteRollsBackTheCancellation() {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.PLACED)));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.PLACED)));
         doThrow(new IllegalStateException("outbox insert failed")).when(orderOutbox).orderCancelled(any());
 
         assertThrows(IllegalStateException.class, () -> orderService.cancelOrder(1L));
@@ -135,7 +135,7 @@ class OrderServiceTransactionTest {
 
     @Test
     void successfulCancellationCommitsItsTransaction() {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.PLACED)));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.PLACED)));
 
         orderService.cancelOrder(1L);
 
@@ -145,7 +145,7 @@ class OrderServiceTransactionTest {
 
     @Test
     void rejectedCancellationRollsBackItsTransaction() {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.CONFIRMED)));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(orderWithStatus(OrderStatus.CONFIRMED)));
 
         assertThrows(OrderStatusInvalidForCancellation.class, () -> orderService.cancelOrder(1L));
 

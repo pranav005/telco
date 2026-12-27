@@ -111,7 +111,8 @@ public class OrderService {
 
     @Transactional
     public OrderResponse cancelOrder(Long orderId){
-        Order order = findOrder(orderId);
+        Order order = orderRepository.findForUpdateById(orderId)
+                .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
         checkOrderStatus(order);
         order.setStatus(OrderStatus.CANCELLED);
         orderRepository.save(order);
