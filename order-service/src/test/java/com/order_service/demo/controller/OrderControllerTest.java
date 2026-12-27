@@ -83,6 +83,7 @@ class OrderControllerTest {
             "{\"customerId\": \"customer-1\"}",
             "{\"customerId\": \"customer-1\", \"items\": [{\"quantity\": 2}]}",
             "{\"customerId\": \"customer-1\", \"items\": [{\"productId\": 7, \"quantity\": 0}]}",
+            "{\"customerId\": \"customer-1\", \"items\": [null]}",
     })
     void invalidRequestIsRejectedWith400BeforeReachingTheService(String body) throws Exception {
         mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(body))
