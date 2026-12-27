@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.order_service.demo.constants.OrderConstants;
 import com.order_service.demo.dto.CatalogProduct;
@@ -19,6 +20,7 @@ import com.order_service.demo.dto.OrderRequest;
 import com.order_service.demo.dto.OrderResponse;
 import com.order_service.demo.dto.OrderStatus;
 import com.order_service.demo.exception.CatalogNotFoundException;
+import com.order_service.demo.exception.MixedCurrencyException;
 import com.order_service.demo.exception.OrderNotFoundException;
 import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 import com.order_service.demo.models.Order;
@@ -45,6 +47,7 @@ public class OrderService {
         }
 
         compareAndCheckForMissingProducts(productIds, products.stream().map(CatalogProduct::id).toList());
+        String currency = currencyOf(products);
 
         Map<Long, Integer> quantityByProductId = new HashMap<>();
         for (OrderItemRequest item : orderRequest.items()) {
@@ -58,20 +61,22 @@ public class OrderService {
 
         LocalDate now = LocalDate.now();
         Order order = new Order(orderRequest.customerId(), OrderStatus.PLACED,
-                BigDecimal.ZERO, "INR", null, now, now);
+                BigDecimal.ZERO, currency, null, now, now);
         quantityByProduct.forEach((product, quantity) -> {
             OrderItem orderItem = new OrderItem(order, product.id(), product.name(), quantity, product.price());
             order.addItem(orderItem);
         });
 
-        Order savedOrder = orderRepository.save(order);
-        List<OrderItemResponse> items = savedOrder.getOrderItems().stream()
-                .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
-                        item.getUnitPrice(), item.getQuantity()))
-                .toList();
+        return toResponse(orderRepository.save(order));
+    }
 
-        return new OrderResponse(savedOrder.getId(), savedOrder.getTotal(), savedOrder.getStatus(),
-                savedOrder.getCurrency(), items);
+    // An order has a single currency, so every product in it must be priced in the same one.
+    private String currencyOf(List<CatalogProduct> products) {
+        List<String> currencies = products.stream().map(CatalogProduct::currency).distinct().toList();
+        if (currencies.size() != 1 || currencies.get(0) == null) {
+            throw new MixedCurrencyException("Products must share one currency, got: " + currencies);
+        }
+        return currencies.get(0);
     }
 
     private void compareAndCheckForMissingProducts(List<Long> reqProductIds, List<Long> fetchedProductIds){
@@ -88,46 +93,30 @@ public class OrderService {
     }
 
     public OrderResponse getOrderDetails(Long orderId){
-        Order order = orderRepository.findById(orderId)
-                        .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
-        OrderResponse resp;
-        if(null != order){        
-            List<OrderItemResponse> items = order.getOrderItems().stream()
-                .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
-                        item.getUnitPrice(), item.getQuantity()))
-                .toList();
-
-            resp = new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
-                order.getCurrency(), items);
-            
-            return resp;
-        }else{
-            throw new OrderNotFoundException("Order not found for orderId: "+orderId);
-        }
+        return toResponse(findOrder(orderId));
     }
 
+    @Transactional
     public OrderResponse cancelOrder(Long orderId){
-        Order order = orderRepository.findById(orderId)
-                    .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
-
+        Order order = findOrder(orderId);
         checkOrderStatus(order);
-        OrderResponse resp;
-        if(null != order){        
-            order.setStatus(OrderStatus.CANCELLED);
-            orderRepository.save(order);
-            
-            List<OrderItemResponse> items = order.getOrderItems().stream()
+        order.setStatus(OrderStatus.CANCELLED);
+        orderRepository.save(order);
+        return toResponse(order);
+    }
+
+    private Order findOrder(Long orderId){
+        return orderRepository.findById(orderId)
+                .orElseThrow(() -> new OrderNotFoundException("Order not found: " + orderId));
+    }
+
+    private OrderResponse toResponse(Order order){
+        List<OrderItemResponse> items = order.getOrderItems().stream()
                 .map(item -> new OrderItemResponse(item.getProductId(), item.getProductName(),
                         item.getUnitPrice(), item.getQuantity()))
                 .toList();
-
-            resp = new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
+        return new OrderResponse(order.getId(), order.getTotal(), order.getStatus(),
                 order.getCurrency(), items);
-            
-            return resp;
-        }else{
-            throw new OrderNotFoundException("Order not found for orderId: "+orderId);
-        }
     }
 
     private void checkOrderStatus(Order order){
