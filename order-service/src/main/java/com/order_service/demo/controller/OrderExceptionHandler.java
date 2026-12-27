@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.order_service.demo.exception.CatalogNotFoundException;
 import com.order_service.demo.exception.CatalogUnavailableException;
+import com.order_service.demo.exception.MixedCurrencyException;
 import com.order_service.demo.exception.OrderNotFoundException;
 import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 
@@ -14,9 +15,15 @@ import com.order_service.demo.exception.OrderStatusInvalidForCancellation;
 public class OrderExceptionHandler {
 
 
+    // An unknown product id is a problem with the order request, not a missing resource.
     @ExceptionHandler(CatalogNotFoundException.class)
     public ResponseEntity<String> handleCatalogNotFoundException(CatalogNotFoundException exception) {
-        return ResponseEntity.notFound().build();
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(exception.getMessage());
+    }
+
+    @ExceptionHandler(MixedCurrencyException.class)
+    public ResponseEntity<String> handleMixedCurrencyException(MixedCurrencyException exception) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(exception.getMessage());
     }
 
     @ExceptionHandler(CatalogUnavailableException.class)
