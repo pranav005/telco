@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -34,6 +35,9 @@ class OrderServiceCancelTest {
     @Mock
     CatalogClient catalogClient;
 
+    @Mock
+    OrderOutbox orderOutbox;
+
     @InjectMocks
     OrderService orderService;
 
@@ -45,20 +49,22 @@ class OrderServiceCancelTest {
     @Test
     void placedOrderCanBeCancelled() {
         Order order = orderWithStatus(OrderStatus.PLACED);
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(order));
 
         OrderResponse response = orderService.cancelOrder(1L);
 
         assertEquals(OrderStatus.CANCELLED, response.status());
         verify(orderRepository).save(order);
+        verify(orderOutbox).orderCancelled(order);
     }
 
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = { "CONFIRMED", "CANCELLED" })
     void nonPlacedOrderCannotBeCancelled(OrderStatus status) {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(orderWithStatus(status)));
+        when(orderRepository.findForUpdateById(1L)).thenReturn(Optional.of(orderWithStatus(status)));
 
         assertThrows(OrderStatusInvalidForCancellation.class, () -> orderService.cancelOrder(1L));
         verify(orderRepository, never()).save(any());
+        verifyNoInteractions(orderOutbox);
     }
 }
