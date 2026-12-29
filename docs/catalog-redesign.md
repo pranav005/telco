@@ -492,10 +492,13 @@ Behaviour:
 
 Database:
 
-- A new migration, `V4__catalog_packages.sql`: `DROP TABLE products`, then create the seven
-  tables in section 5 (with `CREATE EXTENSION IF NOT EXISTS btree_gist` first). `V1`-`V3` stay
-  untouched; they are applied history.
-- Dropping is acceptable because the data is demo data and nothing is in production.
+- `V4__catalog_packages.sql` creates the seven tables in section 5 (with
+  `CREATE EXTENSION IF NOT EXISTS btree_gist` first). It does **not** drop `products`: the old
+  model keeps working next to the new tables (`product` and `products` don't clash), so every
+  step until step 8 builds and passes its tests.
+- Step 8 adds `V5__drop_products.sql` (`DROP TABLE products`) together with removing the old
+  code. Dropping is acceptable because the data is demo data and nothing is in production.
+- `V1`-`V3` stay untouched; they are applied history.
 
 Code:
 
@@ -513,8 +516,8 @@ and new APIs side by side (expand/contract) and remove the old one once order-se
 Each step ends with passing tests (Testcontainers Postgres, as CI expects) and is small enough to
 review on its own.
 
-1. **Migration `V4`**: the seven tables and their constraints. Tests: Flyway applies on a fresh
-   Postgres; constraint tests insert bad rows (overlapping prices, a product in two bundles of one
+1. **Migration `V4`**: the seven tables and their constraints; the old `products` table stays.
+   Tests: Flyway applies on a fresh Postgres; constraint tests insert bad rows (overlapping prices, a product in two bundles of one
    package, a parent bundle in another package, `max_select < min_select`) and expect failures.
 2. **Entities and repositories** for all seven tables.
 3. **Admin: products, attributes, prices** (including closing the current price, and the
@@ -526,7 +529,7 @@ review on its own.
 7. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
    tested with flat and nested fixtures, one test per rule code, plus price-change and
    no-`expectedAmount` cases.
-8. **Remove the old model** and its endpoints.
+8. **Remove the old model**: `V5__drop_products.sql`, the old entity, endpoints, DTOs and tests.
 
 Then: order-service (new request, calling the validate endpoint, the snapshot), designed
 separately and merged together with this work.
