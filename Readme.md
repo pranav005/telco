@@ -21,7 +21,7 @@
     -Get a product by ID: GET /products/{id}
 
 5. Run Tests:
-To run the tests, you can use the following command while the docker container is running:
+To run the tests, make sure Docker is running (Testcontainers starts the databases and Kafka the tests need; the compose stack does not have to be up), then run the following command in a service directory:
    ```
    ./mvnw test
    ```
