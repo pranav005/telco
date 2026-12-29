@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Lavish design artifacts (local review pages) ###
+.lavish/
