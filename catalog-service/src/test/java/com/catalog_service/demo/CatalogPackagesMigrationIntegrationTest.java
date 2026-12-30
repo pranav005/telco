@@ -397,6 +397,89 @@ class CatalogPackagesMigrationIntegrationTest {
                         e -> assertThat(e.getSQLState()).isEqualTo(SEQUENCE_LIMIT_EXCEEDED));
     }
 
+    // The identity range only limits generated ids; the CHECK also stops an explicitly supplied id
+    // outside 7-8 digits, in every table.
+    @Test
+    void rejectsAnExplicitIdOutsideSevenOrEightDigitsInEveryTable() {
+        insertPackage("PKG_RANGE");
+        insertBundle("BND_RANGE", "PAYMENT");
+        insertProduct("PO_RANGE", "PAYMENT");
+        insertPackageBundle("PKG_RANGE", "BND_RANGE", null, true, 1, 1, 1);
+
+        for (long outOfRange : new long[] { 999_999L, 100_000_000L }) {
+            assertRejected(() -> jdbc.update(
+                    "INSERT INTO package (id, package_id, name) VALUES (?, 'PKG_X', 'X')", outOfRange),
+                    CHECK_VIOLATION, "chk_package_id_range");
+            assertRejected(() -> jdbc.update(
+                    "INSERT INTO bundle (id, bundle_id, name, bundle_type) VALUES (?, 'BND_X', 'X', 'PAYMENT')",
+                    outOfRange), CHECK_VIOLATION, "chk_bundle_id_range");
+            assertRejected(() -> jdbc.update(
+                    "INSERT INTO product (id, product_id, name, product_type) VALUES (?, 'PO_X', 'X', 'PAYMENT')",
+                    outOfRange), CHECK_VIOLATION, "chk_product_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO package_bundle
+                        (id, package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
+                    VALUES (?, 'PKG_RANGE', 'BND_RANGE', NULL, true, 1, 1, 2)
+                    """, outOfRange), CHECK_VIOLATION, "chk_package_bundle_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO bundle_product (id, package_id, bundle_id, product_id, display_order)
+                    VALUES (?, 'PKG_RANGE', 'BND_RANGE', 'PO_RANGE', 1)
+                    """, outOfRange), CHECK_VIOLATION, "chk_bundle_product_id_range");
+            assertRejected(() -> jdbc.update(
+                    "INSERT INTO product_attribute (id, product_id, name, value) VALUES (?, 'PO_RANGE', 'RAM', '8 GB')",
+                    outOfRange), CHECK_VIOLATION, "chk_product_attribute_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO product_price
+                        (id, product_id, charge_type, amount, currency, valid_from, created_by)
+                    VALUES (?, 'PO_RANGE', 'ONE_TIME', 1.00, 'INR', now(), 'test')
+                    """, outOfRange), CHECK_VIOLATION, "chk_product_price_id_range");
+        }
+    }
+
+    // Both edges of the range are valid in every table, so a bound that is off by one in any
+    // table's CHECK would fail here.
+    @Test
+    void acceptsExplicitIdsAtBothEndsOfTheRangeInEveryTable() {
+        long low = 1_000_000L;
+        long high = 99_999_999L;
+        for (long id : new long[] { low, high }) {
+            String suffix = id == low ? "LOW" : "HIGH";
+            jdbc.update("INSERT INTO package (id, package_id, name) VALUES (?, ?, 'X')", id, "PKG_" + suffix);
+            jdbc.update("INSERT INTO bundle (id, bundle_id, name, bundle_type) VALUES (?, ?, 'X', 'PAYMENT')",
+                    id, "BND_" + suffix);
+            jdbc.update("INSERT INTO product (id, product_id, name, product_type) VALUES (?, ?, 'X', 'PAYMENT')",
+                    id, "PO_" + suffix);
+        }
+        jdbc.update("""
+                INSERT INTO package_bundle
+                    (id, package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
+                VALUES (?, 'PKG_LOW', 'BND_LOW', NULL, true, 1, 1, 1),
+                       (?, 'PKG_LOW', 'BND_HIGH', NULL, true, 1, 1, 2)
+                """, low, high);
+        jdbc.update("""
+                INSERT INTO bundle_product (id, package_id, bundle_id, product_id, display_order)
+                VALUES (?, 'PKG_LOW', 'BND_LOW', 'PO_LOW', 1),
+                       (?, 'PKG_LOW', 'BND_LOW', 'PO_HIGH', 2)
+                """, low, high);
+        jdbc.update("""
+                INSERT INTO product_attribute (id, product_id, name, value)
+                VALUES (?, 'PO_LOW', 'RAM', '8 GB'),
+                       (?, 'PO_LOW', 'Storage', '256 GB')
+                """, low, high);
+        jdbc.update("""
+                INSERT INTO product_price
+                    (id, product_id, charge_type, amount, currency, valid_from, valid_to, created_by)
+                VALUES (?, 'PO_LOW', 'ONE_TIME', 1.00, 'INR', ?, ?, 'test'),
+                       (?, 'PO_LOW', 'ONE_TIME', 1.00, 'INR', ?, NULL, 'test')
+                """, low, JAN_1, JAN_20, high, JAN_20);
+
+        for (String table : List.of("package", "bundle", "product", "package_bundle", "bundle_product",
+                "product_attribute", "product_price")) {
+            assertThat(count(table + " WHERE id IN (1000000, 99999999)", null))
+                    .as("rows with both boundary ids in %s", table).isEqualTo(2);
+        }
+    }
+
     @Test
     void rejectsUnknownPackageStatus() {
         assertRejected(() -> jdbc.update(

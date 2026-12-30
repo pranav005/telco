@@ -19,6 +19,7 @@ CREATE TABLE package (
     created_at    timestamptz  NOT NULL DEFAULT now(),
     updated_at    timestamptz  NOT NULL DEFAULT now(),
     CONSTRAINT pk_package PRIMARY KEY (id),
+    CONSTRAINT chk_package_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     CONSTRAINT uq_package_package_id UNIQUE (package_id),
     CONSTRAINT chk_package_status CHECK (status IN ('DRAFT', 'ACTIVE', 'RETIRED'))
 );
@@ -30,6 +31,7 @@ CREATE TABLE bundle (
     bundle_type   varchar(16)  NOT NULL,
     created_at    timestamptz  NOT NULL DEFAULT now(),
     CONSTRAINT pk_bundle PRIMARY KEY (id),
+    CONSTRAINT chk_bundle_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     CONSTRAINT uq_bundle_bundle_id UNIQUE (bundle_id),
     CONSTRAINT chk_bundle_type CHECK (bundle_type IN ('SPECIFICATION', 'PAYMENT', 'SERVICE'))
 );
@@ -42,6 +44,7 @@ CREATE TABLE product (
     is_active     boolean      NOT NULL DEFAULT true,
     created_at    timestamptz  NOT NULL DEFAULT now(),
     CONSTRAINT pk_product PRIMARY KEY (id),
+    CONSTRAINT chk_product_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     CONSTRAINT uq_product_product_id UNIQUE (product_id),
     CONSTRAINT chk_product_type CHECK (product_type IN ('SPECIFICATION', 'PAYMENT', 'SERVICE'))
 );
@@ -57,6 +60,7 @@ CREATE TABLE package_bundle (
     max_select         int,                     -- null = no upper limit
     display_order      int         NOT NULL,
     CONSTRAINT pk_package_bundle PRIMARY KEY (id),
+    CONSTRAINT chk_package_bundle_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     -- A bundle appears once per package; also the target of the composite foreign keys below.
     CONSTRAINT uq_package_bundle UNIQUE (package_id, bundle_id),
     CONSTRAINT fk_package_bundle_package FOREIGN KEY (package_id)
@@ -82,6 +86,7 @@ CREATE TABLE bundle_product (
     product_id    varchar(64) NOT NULL,
     display_order int         NOT NULL,
     CONSTRAINT pk_bundle_product PRIMARY KEY (id),
+    CONSTRAINT chk_bundle_product_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     CONSTRAINT uq_bundle_product UNIQUE (package_id, bundle_id, product_id),
     CONSTRAINT fk_bundle_product_product FOREIGN KEY (product_id)
         REFERENCES product (product_id),
@@ -99,6 +104,7 @@ CREATE TABLE product_attribute (
     name          varchar(100)  NOT NULL,
     value         varchar(1000) NOT NULL,
     CONSTRAINT pk_product_attribute PRIMARY KEY (id),
+    CONSTRAINT chk_product_attribute_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     -- No two "RAM" rows on one product.
     CONSTRAINT uq_product_attribute UNIQUE (product_id, name),
     CONSTRAINT fk_product_attribute_product FOREIGN KEY (product_id)
@@ -119,6 +125,7 @@ CREATE TABLE product_price (
     created_by    varchar(255)  NOT NULL,
     created_at    timestamptz   NOT NULL DEFAULT now(),
     CONSTRAINT pk_product_price PRIMARY KEY (id),
+    CONSTRAINT chk_product_price_id_range CHECK (id BETWEEN 1000000 AND 99999999),
     CONSTRAINT fk_product_price_product FOREIGN KEY (product_id)
         REFERENCES product (product_id),
     CONSTRAINT chk_product_price_charge_type CHECK (charge_type IN ('ONE_TIME', 'MONTHLY')),
