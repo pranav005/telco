@@ -171,6 +171,8 @@ class AdminProductControllerTest {
             missing validFrom     | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR"}                                     | validFrom
             validFrom no offset   | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00"} | validFrom
             validTo not a date    | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00Z", "validTo": "soon"} | validTo
+            validFrom nanoseconds | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00.0000004Z"} | validFrom
+            validTo nanoseconds   | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00Z", "validTo": "2027-01-02T00:00:00.000000400Z"} | validTo
             """)
     void invalidPriceIsRejectedWith400NamingTheField(String description, String body, String field)
             throws Exception {

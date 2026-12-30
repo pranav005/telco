@@ -21,6 +21,6 @@ public record AddPriceRequest(
         @NotNull @Pattern(regexp = "[A-Z]{3}", message = "must be a three-letter upper-case ISO 4217 code")
         String currency,
         @Positive Integer installments,
-        @NotNull Instant validFrom,
-        Instant validTo) {
+        @NotNull @WholeMicroseconds Instant validFrom,
+        @WholeMicroseconds Instant validTo) {
 }

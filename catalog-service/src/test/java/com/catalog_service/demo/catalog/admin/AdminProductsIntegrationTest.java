@@ -313,6 +313,27 @@ class AdminProductsIntegrationTest {
         assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), JAN_1, null));
     }
 
+    /** timestamptz keeps microseconds, so these instants would be stored equal to validFrom. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+            "validTo 400ns after validFrom,           2027-01-20T00:00:00Z,        2027-01-20T00:00:00.0000004Z, validTo",
+            "validFrom 400ns after the open price,    2027-01-01T00:00:00.0000004Z, ,                            validFrom",
+    })
+    void instantWithASubMicrosecondPartIsRejectedWith400AndNothingChanges(String description, Instant validFrom,
+            Instant validTo, String field) throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, validFrom, validTo)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("INVALID_FIELD"))
+                .andExpect(jsonPath("$.violations[0].field").value(field));
+
+        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), JAN_1, null));
+    }
+
     @Test
     void zeroAmountAndOneTimeChargesAreAccepted() throws Exception {
         createPaymentProduct("PO_OTC_IPHONE_17");
