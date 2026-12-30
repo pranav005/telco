@@ -144,9 +144,9 @@ identity sequence, `START WITH 1000000 MINVALUE 1000000 MAXVALUE 99999999`, so i
 digits. The sequence range only limits ids the database generates, so every table also has
 `CHECK (id BETWEEN 1000000 AND 99999999)` (`chk_<table>_id_range`), which rejects an explicitly
 supplied id outside the range. Numeric ids are internal: they never appear in API requests or
-responses, orders or events, which all use business IDs. The association tables (`package_bundle`, `bundle_product`, `product_attribute`) get their
-own `id` too; their natural keys are `UNIQUE` constraints, which the rules and the composite
-foreign keys depend on. Business IDs (`package_id = 'PKG_IPHONE_17_BLUE'`) are `NOT NULL UNIQUE`
+responses, orders or events, which all use business IDs. The association tables
+(`package_bundle`, `bundle_product`, `product_attribute`) get their own `id` too; their natural
+keys are `UNIQUE` constraints, which the rules and the composite foreign keys depend on. Business IDs (`package_id = 'PKG_IPHONE_17_BLUE'`) are `NOT NULL UNIQUE`
 columns on `package`, `bundle` and `product`, but not primary keys. Every reference between tables
 uses business IDs, not the numeric ids, and foreign keys point at the unique business-ID columns,
 so every table reads directly without joins (`package_bundle` holds `PKG_IPHONE_17_BLUE`,
