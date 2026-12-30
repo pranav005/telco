@@ -32,17 +32,18 @@ with their current prices.
 | Topic | Decision |
 |---|---|
 | Tables | Separate `package`, `bundle` and `product` tables. Bundles can nest: a bundle may hold bundles and products, one or more of each. |
-| Nesting | A capability for admins and future scenarios. The iPhone example has no nested bundle. Stored as `parent_bundle_ref` on `package_bundle`, not in a separate table. |
-| Identifiers | Every table has a numeric `id` primary key. Business IDs live in `package_id`, `bundle_id`, `product_id` (unique, used in APIs, events and logs). Internal foreign keys are named `*_ref`. |
+| Nesting | A capability for admins and future scenarios. The iPhone example has no nested bundle. Stored as `parent_bundle_id` on `package_bundle`, not in a separate table. |
+| Identifiers | Business IDs (`PKG_...`, `BND_...`, `PO_...`) are the primary keys of `package`, `bundle` and `product`, and every reference uses them (`package_id`, `bundle_id`, `product_id`). No numeric ids, except `product_price.id`, because a price has no business ID. IDs are permanent once a package is ACTIVE. |
 | Bundle reuse | Optional: a bundle may belong to one package or be shared. Its contents, place in the tree, rules and order are always per package. |
 | Attributes | Product level only, as name/value rows. `is_active` is a column, the one universal field. |
 | Publish | Structural rules S1-S10 run when a package moves `DRAFT` to `ACTIVE`. |
 | Selection rules | On the row that places a bundle in a package (`package_bundle`): `required`, `min_select`, `max_select`, `display_order`. |
 | Prices | Versioned `product_price` with validity dates. `charge_type` lives there, not on `product`. No price ID is exposed. Orders send the expected amount. |
 | Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT bundles must hold them. |
-| Products in ACTIVE packages | Can't be switched off. `is_active` stays, but changing it is refused while any ACTIVE package contains the product. |
+| Product deactivation | Not part of this implementation. Products are not switched off individually; to stop selling, retire the package. The `is_active` column stays in the schema (always true, nothing changes it) and is reserved for a later feature. |
 | Editing ACTIVE packages | Structure is frozen once ACTIVE. A change means a new package. Prices can still change, through new price versions. |
-| Order validation | A catalog endpoint, `POST /packages/{packageId}/selections/validate`. Order-service calls it and snapshots the result; billing can re-check a selection with it. |
+| Order validation | A catalog endpoint, `POST /packages/{packageId}/selections/validate`. Order-service calls it and snapshots the result; billing can re-check a selection with it, including for packages retired after the order (`includeRetired=true`). |
+| Status | Only `package` has a lifecycle status. Association rows (`package_bundle`, `bundle_product`) have no status or active flag of their own: whether a bundle or product is visible or orderable is always derived from its package's `status` at query time. One source of truth, so retiring a package is one row update and can never leave part of it visible. |
 
 ## 2. Current state and goal
 
@@ -90,14 +91,14 @@ payment products, `SRV_` service products.
 ```
 package ──< package_bundle >── bundle
                │    ▲
-               │    └── parent_bundle_ref (same package; null = top level)
+               │    └── parent_bundle_id (same package; null = top level)
                │
                └──< bundle_product >── product ──< product_attribute
                                            └─────< product_price
 ```
 
 - `package_bundle` has one row for **every bundle in a package's tree**, at any depth.
-  `parent_bundle_ref` is null for a top-level bundle and points at the parent bundle for a nested
+  `parent_bundle_id` is null for a top-level bundle and names the parent bundle for a nested
   one. A bundle holds its products through `bundle_product` and its child bundles through
   `package_bundle` rows that point to it.
 - Not a separate `bundle_bundle` table: with every bundle of a package in one table, composite
@@ -138,18 +139,20 @@ PKG_EXAMPLE
 
 ## 5. Tables
 
-Naming rule: every table has an internal numeric `id` primary key. `*_id` columns hold
-**business IDs** (`package_id = 'PKG_IPHONE_17_BLUE'`), are `UNIQUE`, and are what APIs, events
-and logs use. `*_ref` columns are **internal foreign keys** to a numeric `id` and never leave
-catalog. A business ID can therefore be corrected with one `UPDATE`, without touching any foreign
-key. Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored. Seven
-tables in total.
+Keys: business IDs are the primary keys (`package_id = 'PKG_IPHONE_17_BLUE'`), and every
+reference uses them, so every table reads directly without joins (`package_bundle` holds
+`PKG_IPHONE_17_BLUE`, `BND_PAYMENT_OPTIONS`). The one numeric key is `product_price.id`, internal
+and never exposed, because a price has no business ID. Business IDs are permanent once a package
+is ACTIVE: orders and events hold copies, and every catalog row that references an ID would
+have to change with it. A business ID can't be renamed once created: if one is mistyped, create
+the package, bundle or product again under the correct ID and use that one; the mistyped row
+stays unused. Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored.
+Seven tables in total.
 
 ### `package`
 
 ```sql
-id            bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY
-package_id    varchar(64)  NOT NULL UNIQUE          -- PKG_IPHONE_17_BLUE
+package_id    varchar(64)  PRIMARY KEY              -- PKG_IPHONE_17_BLUE
 name          varchar(255) NOT NULL                 -- iPhone 17 Blue
 status        varchar(16)  NOT NULL DEFAULT 'DRAFT'
               CHECK (status IN ('DRAFT', 'ACTIVE', 'RETIRED'))
@@ -161,8 +164,7 @@ updated_at    timestamptz  NOT NULL DEFAULT now()
 ### `bundle`
 
 ```sql
-id            bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY
-bundle_id     varchar(64)  NOT NULL UNIQUE          -- BND_PAYMENT_OPTIONS
+bundle_id     varchar(64)  PRIMARY KEY              -- BND_PAYMENT_OPTIONS
 name          varchar(255) NOT NULL                 -- Payment options
 bundle_type   varchar(16)  NOT NULL
               CHECK (bundle_type IN ('SPECIFICATION', 'PAYMENT', 'SERVICE'))
@@ -172,8 +174,7 @@ created_at    timestamptz  NOT NULL DEFAULT now()
 ### `product`
 
 ```sql
-id            bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY
-product_id    varchar(64)  NOT NULL UNIQUE          -- PO_12_IPHONE_17
+product_id    varchar(64)  PRIMARY KEY              -- PO_12_IPHONE_17
 name          varchar(255) NOT NULL                 -- 12 monthly payments
 product_type  varchar(16)  NOT NULL
               CHECK (product_type IN ('SPECIFICATION', 'PAYMENT', 'SERVICE'))
@@ -182,27 +183,27 @@ created_at    timestamptz  NOT NULL DEFAULT now()
 ```
 
 No `charge_type` here: it lives on `product_price`. SERVICE products are services without a
-charge of their own; a charged service is a PAYMENT product. `is_active` can only change while no
-ACTIVE package contains the product (enforced by the admin API). A product that is inactive when
-its package is activated stays hidden from customers.
+charge of their own; a charged service is a PAYMENT product. Nothing changes `is_active` in this
+implementation (there is no deactivation endpoint); it defaults to true and is reserved for a later
+feature.
 
 ### `package_bundle` (the tree and the selection rules)
 
 ```sql
-package_ref        bigint  NOT NULL REFERENCES package (id) ON DELETE CASCADE
-bundle_ref         bigint  NOT NULL REFERENCES bundle (id)
-parent_bundle_ref  bigint                           -- null = top-level bundle
-required           boolean NOT NULL                 -- must the customer pick from it?
-min_select         int     NOT NULL CHECK (min_select >= 0)
-max_select         int              CHECK (max_select IS NULL OR max_select >= min_select)
+package_id         varchar(64) NOT NULL REFERENCES package (package_id) ON DELETE CASCADE
+bundle_id          varchar(64) NOT NULL REFERENCES bundle (bundle_id)
+parent_bundle_id   varchar(64)                      -- null = top-level bundle
+required           boolean     NOT NULL             -- must the customer pick from it?
+min_select         int         NOT NULL CHECK (min_select >= 0)
+max_select         int                  CHECK (max_select IS NULL OR max_select >= min_select)
                                                     -- null = no upper limit
-display_order      int     NOT NULL
-PRIMARY KEY (package_ref, bundle_ref)               -- a bundle appears once per package
-FOREIGN KEY (package_ref, parent_bundle_ref)
-        REFERENCES package_bundle (package_ref, bundle_ref) ON DELETE CASCADE
+display_order      int         NOT NULL
+PRIMARY KEY (package_id, bundle_id)                 -- a bundle appears once per package
+FOREIGN KEY (package_id, parent_bundle_id)
+        REFERENCES package_bundle (package_id, bundle_id) ON DELETE CASCADE
                                                     -- parent must be in the same package
-CHECK (parent_bundle_ref IS NULL OR parent_bundle_ref <> bundle_ref)
-UNIQUE NULLS NOT DISTINCT (package_ref, parent_bundle_ref, display_order)
+CHECK (parent_bundle_id IS NULL OR parent_bundle_id <> bundle_id)
+UNIQUE NULLS NOT DISTINCT (package_id, parent_bundle_id, display_order)
                                                     -- order unique among siblings,
                                                     -- top-level bundles included
 ```
@@ -220,16 +221,16 @@ How the rules read:
 ### `bundle_product`
 
 ```sql
-package_ref   bigint NOT NULL
-bundle_ref    bigint NOT NULL
-product_ref   bigint NOT NULL REFERENCES product (id)
-display_order int    NOT NULL                       -- 12, 24, 36 months top to bottom
-PRIMARY KEY (package_ref, bundle_ref, product_ref)
-FOREIGN KEY (package_ref, bundle_ref)
-        REFERENCES package_bundle (package_ref, bundle_ref) ON DELETE CASCADE
+package_id    varchar(64) NOT NULL
+bundle_id     varchar(64) NOT NULL
+product_id    varchar(64) NOT NULL REFERENCES product (product_id)
+display_order int         NOT NULL                  -- 12, 24, 36 months top to bottom
+PRIMARY KEY (package_id, bundle_id, product_id)
+FOREIGN KEY (package_id, bundle_id)
+        REFERENCES package_bundle (package_id, bundle_id) ON DELETE CASCADE
                                                     -- only into bundles this package has
-UNIQUE (package_ref, product_ref)                   -- one bundle per product, per package
-UNIQUE (package_ref, bundle_ref, display_order)
+UNIQUE (package_id, product_id)                     -- one bundle per product, per package
+UNIQUE (package_id, bundle_id, display_order)
 ```
 
 A bundle's products and child bundles share one display sequence (rule S10). That
@@ -238,10 +239,10 @@ cross-table ordering is checked at publish.
 ### `product_attribute`
 
 ```sql
-product_ref   bigint        NOT NULL REFERENCES product (id) ON DELETE CASCADE
+product_id    varchar(64)   NOT NULL REFERENCES product (product_id) ON DELETE CASCADE
 name          varchar(100)  NOT NULL                -- RAM
 value         varchar(1000) NOT NULL                -- 8 GB
-PRIMARY KEY (product_ref, name)                     -- no two "RAM" rows on one product
+PRIMARY KEY (product_id, name)                      -- no two "RAM" rows on one product
 ```
 
 Attributes are product level only. Package-level details (colour, image) go on the package's
@@ -254,7 +255,7 @@ strings; nothing here is used in calculations.
 CREATE EXTENSION IF NOT EXISTS btree_gist;          -- needed for the EXCLUDE below
 
 id            bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY   -- internal, never exposed
-product_ref   bigint        NOT NULL REFERENCES product (id)
+product_id    varchar(64)   NOT NULL REFERENCES product (product_id)
 charge_type   varchar(16)   NOT NULL CHECK (charge_type IN ('ONE_TIME', 'MONTHLY'))
 amount        numeric(12,2) NOT NULL CHECK (amount >= 0)            -- per charge; may be zero
 currency      char(3)       NOT NULL                                 -- INR
@@ -266,7 +267,7 @@ created_at    timestamptz   NOT NULL DEFAULT now()
 CHECK (valid_to IS NULL OR valid_to > valid_from)
 CHECK (charge_type = 'MONTHLY' OR installments IS NULL)              -- one-time has no installments
 CHECK (installments IS NULL OR installments > 0)
-EXCLUDE USING gist (product_ref WITH =,
+EXCLUDE USING gist (product_id WITH =,
                     tstzrange(valid_from, valid_to, '[)') WITH &&)  -- no overlapping prices
 ```
 
@@ -286,6 +287,15 @@ package to `ACTIVE` (setting `activated_at`) or returns `422` listing **every** 
 the admin can fix everything in one pass. Only `ACTIVE` packages are visible to customers or
 orderable. Some rules are also enforced by the database at all times.
 
+Status lives only on `package`. Retiring updates that one row; the package's `package_bundle`
+and `bundle_product` rows, attributes and prices are untouched and kept for history. Every
+customer-facing read (`GET /packages`, `GET /packages/{packageId}`, `selections/validate`) checks
+the package's status first and never loads the tree of a package that isn't `ACTIVE`, except
+`selections/validate` with `includeRetired=true`, which also accepts `RETIRED` packages for
+billing's structure-only re-check (section 10). Do not add
+status or active flags to association rows: a copy of the package's status could disagree with
+it. To see association rows with their package's status, join to `package` (or use a view).
+
 | ID | Rule | Enforced by |
 |---|---|---|
 | S1 | The package has at least one top-level bundle. | activate |
@@ -295,7 +305,7 @@ orderable. Some rules are also enforced by the database at all times.
 | S5 | A PAYMENT bundle holds at least one PAYMENT product. Other bundles may hold PAYMENT products or not. | activate |
 | S6 | Every PAYMENT product in the package has a price valid at activation time. | activate |
 | S7 | All prices in the package share one currency. | activate |
-| S8 | No cycles: following `parent_bundle_ref` always reaches a top-level bundle. | activate |
+| S8 | No cycles: following `parent_bundle_id` always reaches a top-level bundle. | activate |
 | S9 | Nesting depth is at most 5 levels below the package. | activate |
 | S10 | Within one bundle, display order is unique across its products and child bundles together. | activate |
 
@@ -310,8 +320,8 @@ forever.
 Guarantees:
 
 - Only `ACTIVE` packages; anything else is `404`.
-- One query, no recursion: every row of the tree carries `package_ref`, so catalog loads
-  `package_bundle` and `bundle_product` with `WHERE package_ref = ?` and assembles the tree in
+- One query, no recursion: every row of the tree carries `package_id`, so catalog loads
+  `package_bundle` and `bundle_product` with `WHERE package_id = ?` and assembles the tree in
   memory.
 - Nested by construction: an item appears only under its parent bundle.
 - Each bundle has one `items` list mixing products and child bundles, sorted by `display_order`.
@@ -374,7 +384,6 @@ A minimal surface to build and publish a package. Authentication is out of scope
 | Endpoint | Does | Rules |
 |---|---|---|
 | `POST /admin/products` | Create a product with its attributes | ID unique; type valid |
-| `PATCH /admin/products/{productId}` | Change `is_active` (and name) | `409` while an ACTIVE package contains the product |
 | `POST /admin/products/{productId}/prices` | Add a price version (`valid_from`, optional `valid_to`); closes the open-ended current price at `valid_from` | PAYMENT products only; no overlap (database) |
 | `POST /admin/bundles` | Create a bundle | ID unique |
 | `POST /admin/packages` | Create a package in `DRAFT` | ID unique |
@@ -423,13 +432,25 @@ tree is known from `productId` alone.
 
 A read-only check: it changes nothing and can be called any number of times.
 
+Query parameter `includeRetired` (default `false`): when `true`, a `RETIRED` package is also
+accepted, for billing's safety check, because an order placed while the package was ACTIVE stays
+valid after the package is retired. With `includeRetired=true`, validate checks only the package
+structure, which was frozen while ACTIVE: every product belongs to this package and its bundle,
+none is selected twice, and the `required`/`min_select`/`max_select` rules hold. It does not check
+`is_active` or prices, `expectedAmount` must be omitted (a request with both `includeRetired=true`
+and an `expectedAmount` is `400`), and each `200` item has no price fields (`chargeType`, `amount`,
+`currency`, `installments`), because billing uses the order's own snapshot. `DRAFT` packages are
+never validated.
+
 What it checks:
 
-1. The package is `ACTIVE`.
-2. Every selected product is active and belongs to this package, and none is selected twice.
+1. The package is `ACTIVE` (or `RETIRED`, when `includeRetired=true`).
+2. Every selected product belongs to this package, and none is selected twice. Each one is also
+   active (only when `includeRetired` is false).
 3. Walking the tree bottom-up: every bundle's picked direct items are within
    `min_select`/`max_select`, and every `required` bundle whose parent is in play has a pick.
-4. If `expectedAmount` is given, it equals the product's current price.
+4. If `expectedAmount` is given, it equals the product's current price (only when
+   `includeRetired` is false).
 
 Request:
 
@@ -452,7 +473,7 @@ Request:
       "currency": "INR", "installments": null } ] }
 ```
 
-`404`: the package is unknown or not `ACTIVE`.
+`404`: the package is unknown, a `DRAFT`, or `RETIRED` without `includeRetired=true`.
 
 `422`: the selection breaks one or more rules:
 
@@ -483,9 +504,11 @@ Behaviour:
 - Order-service calls it once, **before** its database transaction (as `createOrder` does with
   catalog today), then copies the returned `items` into the order. That copy is the price
   snapshot: priced by catalog, never by the client.
-- Billing's safety check calls it with the order's selections and **without** `expectedAmount`.
-  The selection rules are re-checked, but prices are not compared, because the order's snapshot is
-  authoritative and today's price may legitimately differ.
+- Billing's safety check calls it with the order's selections, **without** `expectedAmount` and
+  with `includeRetired=true`. The re-check is structure-only: the selection rules are re-checked,
+  but `is_active` and prices are not, because the order's snapshot is authoritative and today's
+  price may legitimately differ. So it can't fail because of later product or price changes, and
+  an order stays checkable after its package is retired.
 - If catalog is down, order creation fails with `503`, the same as today.
 
 ## 11. Migration from the current model
@@ -520,15 +543,17 @@ review on its own.
    Tests: Flyway applies on a fresh Postgres; constraint tests insert bad rows (overlapping prices, a product in two bundles of one
    package, a parent bundle in another package, `max_select < min_select`) and expect failures.
 2. **Entities and repositories** for all seven tables.
-3. **Admin: products, attributes, prices** (including closing the current price, and the
-   `is_active` rule).
+3. **Admin: products, attributes, prices** (including closing the current price).
 4. **Admin: bundles, packages, `PUT .../structure`**, including nested bundles.
 5. **Activate and retire**: rules S1-S10, one failing test per rule; `422` lists all violations.
 6. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, active
    filtering, current prices.
 7. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
-   tested with flat and nested fixtures, one test per rule code, plus price-change and
-   no-`expectedAmount` cases.
+   tested with flat and nested fixtures, one test per rule code, plus price-change,
+   no-`expectedAmount`, and `includeRetired` cases (a RETIRED package is `404` by default and
+   validated with `includeRetired=true`; a DRAFT package is `404` either way; structure-only
+   re-check of a retired package ignores price changes and returns no price fields;
+   `includeRetired=true` with an `expectedAmount` is `400`).
 8. **Remove the old model**: `V5__drop_products.sql`, the old entity, endpoints, DTOs and tests.
 
 Then: order-service (new request, calling the validate endpoint, the snapshot), designed
@@ -538,8 +563,8 @@ separately and merged together with this work.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| A cycle in `parent_bundle_ref` | Tree walks loop forever | S8 at publish; tree assembly also stops at the S9 depth limit as a safety net |
-| Business IDs leave catalog (orders, events, logs) | Renaming one in catalog doesn't change copies already sent | Inside catalog a rename is safe (H2); treat IDs of ACTIVE packages as permanent, and fix typos before activate |
+| A cycle in `parent_bundle_id` | Tree walks loop forever | S8 at publish; tree assembly also stops at the S9 depth limit as a safety net |
+| Business IDs are the keys | A mistyped ID is referenced by every row under it, and copies reach orders and events | Review IDs before creating them; a mistyped ID is permanent, so create the item again under the correct ID and leave the mistyped one unused; deleting unused DRAFT items is on the roadmap |
 | Frozen ACTIVE packages | Even a small change (dropping the 36-month plan) needs a new package and a retire | Accepted for now; package versions are on the roadmap |
 | A price expires with no successor | A PAYMENT product has no current price; the package becomes unorderable | Reject price changes that leave a gap while the package is ACTIVE |
 | `btree_gist` needs `CREATE EXTENSION` | Fails on managed databases without that privilege | Fine in the compose and Testcontainers Postgres; check before any managed deployment |
@@ -557,3 +582,6 @@ separately and merged together with this work.
 - **Image upload**: only an `imageUrl` attribute is stored.
 - **Package versions**: editing an ACTIVE package by activating a new version (today its
   structure is frozen).
+- **Deleting unused DRAFT packages, bundles and products**, to clean up mistyped IDs.
+- **Switching off individual products (product deactivation).** Today, retiring the package is the
+  way to stop selling.
