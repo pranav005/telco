@@ -695,8 +695,11 @@ between the checks and the writes.
      creates) fails a check of `POST /admin/products/{productId}/prices`: section 8's PAYMENT
      products only (`NOT_PAYMENT_PRODUCT`) or a section 9 rule, with the same rule codes as the
      price API (for example `VALID_FROM_IN_PAST` for a past `validFrom`); two price entries of
-     one new product overlap (`PRICE_OVERLAP`). These are all found during validation, never as
-     a database error at insert time, so a dry run reports them too. Entries for an existing
+     one new product overlap in a way the price API's auto-close cannot resolve
+     (`PRICE_OVERLAP`, for example two bounded entries whose ranges cross, or an entry that
+     starts inside a bounded earlier one). Validation simulates the exact insert sequence of
+     step 2, so these are all found during validation, never as a database error at insert
+     time, and a dry run reports the same result. Entries for an existing
      product are not checked this way; they are only matched against its stored versions
      (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
@@ -720,8 +723,12 @@ between the checks and the writes.
      `bundleId` is reported as `409`, never `500`. So is a deadlock (`40P01`) or serialization
      failure (`40001`), with a message to retry.
    - Prices: a definition sets prices only for products it creates; their entries are inserted
-     as price versions (only these entries get the price API's checks from step 1, and an entry
-     without `validFrom` starts now).
+     as price versions the way `POST /admin/products/{productId}/prices` applies them: in
+     `validFrom` order (an entry without `validFrom` starts now and comes first), each one
+     closing the open-ended price before it at its `validFrom` (section 9). Only these entries
+     get the price API's checks from step 1. Example: `[7000, from now, open-ended]` and
+     `[6300, from 2027-02-01 to 2027-02-10]` are accepted, and the 7000 is stored closed at
+     2027-02-01.
      For a product that already exists, every price entry must already exist as a stored
      version: an entry **with** `validFrom` matches a stored version with the same `validFrom`,
      charge type, amount, currency and installments, and `validTo` is compared only when the
@@ -813,8 +820,9 @@ UNIQUE (import_run_id, package_id)
   workbook. Otherwise the same rules as a single definition apply, including the `409` retry
   for a deadlock or serialization failure. A product created by an
   earlier package in the same workbook counts as existing for later packages, under the same
-  matching rules. Errors are reported with sheet, row and column; the price checks of step 1
-  point at the `prices` sheet and row. Limits: 5 MB per file,
+  matching rules. Errors are reported with sheet, row and column; a new product's `prices` rows
+  are applied in `valid_from` order with the same auto-close as a definition, and the price
+  checks of step 1 (including `PRICE_OVERLAP`) point at the `prices` sheet and row. Limits: 5 MB per file,
   10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
   package, so export and re-import round-trip.
