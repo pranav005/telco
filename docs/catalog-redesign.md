@@ -692,9 +692,12 @@ between the checks and the writes.
      path, missing or invalid fields.
    - `422`: references and rules: an item refers to an unknown product; a product or bundle
      appears twice; a price entry that will be inserted (a price of a product the definition
-     creates) breaks the price rules in section 9, with the same rule codes as the price API
-     (for example `VALID_FROM_IN_PAST` for a past `validFrom`). Entries for an existing product
-     are not checked against section 9; they are only matched against its stored versions
+     creates) fails a check of `POST /admin/products/{productId}/prices`: section 8's PAYMENT
+     products only (`NOT_PAYMENT_PRODUCT`) or a section 9 rule, with the same rule codes as the
+     price API (for example `VALID_FROM_IN_PAST` for a past `validFrom`); two price entries of
+     one new product overlap (`PRICE_OVERLAP`). These are all found during validation, never as
+     a database error at insert time, so a dry run reports them too. Entries for an existing
+     product are not checked this way; they are only matched against its stored versions
      (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
      the same ID already exists but differs (different name, type or attributes); a price entry
@@ -717,8 +720,8 @@ between the checks and the writes.
      `bundleId` is reported as `409`, never `500`. So is a deadlock (`40P01`) or serialization
      failure (`40001`), with a message to retry.
    - Prices: a definition sets prices only for products it creates; their entries are inserted
-     as price versions (section 9's rules apply to these entries only, and an entry without
-     `validFrom` starts now).
+     as price versions (only these entries get the price API's checks from step 1, and an entry
+     without `validFrom` starts now).
      For a product that already exists, every price entry must already exist as a stored
      version: an entry **with** `validFrom` matches a stored version with the same `validFrom`,
      charge type, amount, currency and installments, and `validTo` is compared only when the
@@ -810,7 +813,8 @@ UNIQUE (import_run_id, package_id)
   workbook. Otherwise the same rules as a single definition apply, including the `409` retry
   for a deadlock or serialization failure. A product created by an
   earlier package in the same workbook counts as existing for later packages, under the same
-  matching rules. Errors are reported with sheet, row and column. Limits: 5 MB per file,
+  matching rules. Errors are reported with sheet, row and column; the price checks of step 1
+  point at the `prices` sheet and row. Limits: 5 MB per file,
   10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
   package, so export and re-import round-trip.
