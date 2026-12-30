@@ -44,7 +44,9 @@ guessing. Don't change the design document unless asked.
 - Money is `numeric(12,2)` / `BigDecimal`, never floating point. Currencies are ISO codes.
 - Timestamps are `timestamptz` / `Instant`.
 - Catalog identifiers: every catalog table's primary key is a database-generated numeric `id`
-  (identity, 1000000-99999999, so 7 or 8 digits). Business IDs (`PKG_...`, `BND_...`, `PO_...`)
+  (identity, 1000000-99999999, so 7 or 8 digits, also enforced by a `CHECK` on every table).
+  Numeric ids are internal: never put them in API requests or responses, orders or events.
+  Business IDs (`PKG_...`, `BND_...`, `PO_...`)
   are unique columns, not keys, but every reference between tables uses them (`package_id`,
   `bundle_id`, `product_id`), never the numeric ids. Business IDs are permanent once a package is
   ACTIVE.
