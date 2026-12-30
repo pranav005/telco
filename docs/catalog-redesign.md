@@ -156,8 +156,9 @@ so every table reads directly without joins (`package_bundle` holds `PKG_IPHONE_
 hold copies, and every catalog row that references an ID would have to change with it. A
 business ID can't be renamed once created: if one is mistyped, create the package, bundle or
 product again under the correct ID and use that one; the mistyped row stays unused.
-Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored. Seven tables
-in total.
+Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored. Seven catalog
+model tables in total; `V5` adds two audit tables (`import_run` and `import_run_package`,
+section 15), nine in total.
 
 ### `package`
 
@@ -549,10 +550,11 @@ Behaviour:
 
 Database:
 
-- `V4__catalog_packages.sql` creates the seven tables in section 5 (with
+- `V4__catalog_packages.sql` creates the seven catalog model tables in section 5 (with
   `CREATE EXTENSION IF NOT EXISTS btree_gist` first). It does **not** drop `products`: the old
   model keeps working next to the new tables (`product` and `products` don't clash), so every
   step until step 9 builds and passes its tests.
+- Step 4 adds `V5__import_runs.sql`, the two audit tables in section 15.
 - Step 9 adds `V6__drop_products.sql` (`DROP TABLE products`) together with removing the old
   code. Dropping is acceptable because the data is demo data and nothing is in production.
 - `V1`-`V3` stay untouched; they are applied history.
@@ -573,21 +575,25 @@ and new APIs side by side (expand/contract) and remove the old one once order-se
 Each step ends with passing tests (Testcontainers Postgres, as CI expects) and is small enough to
 review on its own.
 
-1. **Migration `V4`**: the seven tables and their constraints; the old `products` table stays.
+1. **Migration `V4`**: the seven catalog model tables and their constraints; the old `products` table stays.
    Tests: Flyway applies on a fresh Postgres; constraint tests insert bad rows (overlapping prices, a product in two bundles of one
    package, a parent bundle in another package, `max_select < min_select`) and expect failures.
-2. **Entities and repositories** for all seven tables.
+2. **Entities and repositories** for all seven catalog model tables.
 3. **Admin: products, attributes, prices** (including closing the current price).
 4. **Package definitions** (section 15): `PUT` and `GET /admin/package-definitions/{packageId}`,
-   dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` audit
-   table (`V5__import_run.sql`). Tests: a definition creates the iPhone package; re-applying it
-   changes nothing; every error kind is reported with its JSON path and nothing is written;
-   ACTIVE and RETIRED packages are refused; activate's rules come back as warnings.
+   dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` and
+   `import_run_package` audit tables (`V5__import_runs.sql`). Tests: a definition creates the
+   iPhone package; re-applying it changes nothing; every error kind is reported with its JSON
+   path and nothing is written; ACTIVE and RETIRED packages are refused; a price entry that
+   differs from an existing product's stored prices is a `409`; activate's rules come back as
+   warnings.
 5. **Activate and retire**: rules S1-S10, one failing test per rule; `422` lists all violations.
+   Both lock the package row the same way definitions do (section 15).
 6. **Excel import and export** (section 15): template download, `POST /admin/imports`,
    `export.xlsx`. Tests: a workbook loads the iPhone package (same result as its JSON
-   definition); typed-cell and header errors point at sheet, row and column; a workbook with one
-   bad package writes nothing; export, then import, gives an identical package.
+   definition); a number-typed cell and a header error are rejected with their sheet, row and
+   column; a workbook with one bad package writes nothing; export, then import, gives an
+   identical package.
 7. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, active
    filtering, current prices.
 8. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
@@ -613,8 +619,8 @@ separately and merged together with this work.
 | `btree_gist` needs `CREATE EXTENSION` | Fails on managed databases without that privilege | Fine in the compose and Testcontainers Postgres; check before any managed deployment |
 | Nesting makes selection validation harder | Rule checks must work bottom-up through the tree | One shared tree model and rule evaluator, tested with nested fixtures |
 | Breaking API change for order-service | The compose `order` service breaks until both are merged | A coordinated merge (section 11) |
-| Excel changes what admins typed | Codes become numbers, leading zeros vanish, dates are reformatted, hidden rows and merged cells appear | The adapter reads every cell as text, accepts dates only as ISO-8601 text with an offset, requires exact header names, and rejects unknown sheets and columns |
-| A definition reuses a product or bundle that other packages share | Changing it would silently change those packages too | Definitions never modify an existing product or bundle: an identical one is reused, a different one is a `409` conflict |
+| Excel changes what admins typed | Codes become numbers, leading zeros vanish, dates are reformatted, hidden rows and merged cells appear | The template formats every column as Text; the adapter accepts only text cells (a number, date or boolean cell is rejected with its sheet, row and column), accepts dates only as ISO-8601 text with an offset, requires exact header names, and rejects unknown sheets and columns |
+| A definition reuses a product or bundle that other packages share | Changing it would silently change those packages too | Definitions never modify an existing product or bundle, prices included: an identical one is reused, a different one is a `409` conflict, and a definition never changes an existing product's prices (those change only through `POST /admin/products/{productId}/prices`) |
 
 ## 14. Out of scope
 
@@ -674,25 +680,40 @@ exactly once.
 
 ### `PUT /admin/package-definitions/{packageId}`
 
-1. **Validate everything first**, writing nothing:
+Validation and apply run in **one transaction**, which first locks the package row
+(`SELECT ... FOR UPDATE` on an existing package; for a new package, inserting its row takes the
+lock). `activate` and `retire` (step 5) take the same lock, so a package can't become `ACTIVE`
+between the checks and the writes. Nothing is committed unless every check passes.
+
+1. **Validate everything** before any catalog row changes:
    - `400`: malformed JSON, unknown `schemaVersion`, `packageId` in the body different from the
      path, missing or invalid fields.
    - `422`: references and rules: an item refers to an unknown product; a product or bundle
      appears twice; a price breaks the price rules (section 9).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
-     the same ID already exists but differs (different name, type or attributes).
+     the same ID already exists but differs (different name, type or attributes); a price entry
+     for an existing product is not one of its stored versions (`PRICE_CHANGE_ON_EXISTING_PRODUCT`).
    - Every error is listed at once, each with its JSON path (for example
      `bundles[1].items[0].productId`).
-2. **Apply in one transaction**, only if there were no errors:
+   - Status: `400` takes precedence over both others, because nothing else can be checked
+     reliably in malformed input. When a definition has both `422` errors and `409` conflicts,
+     the response is `422` and lists every error and conflict, as in section 10.
+2. **Apply**, in the same transaction, only if there were no errors:
    - The package is created as `DRAFT`, or, if it is already `DRAFT`, its name and whole tree are
      replaced (its `package_bundle` and `bundle_product` rows; products and bundles themselves are
      shared catalog items and are never deleted).
    - Products and bundles: an existing identical one is **reused**; a missing one is **created**.
      Definitions never modify an existing one (section 14).
-   - Prices: an entry **with** `validFrom` is added unless an identical version already exists. An
-     entry **without** `validFrom` means "this should be the current price": if the current price
-     already matches, nothing changes; otherwise a new version starts now (section 9's rules
-     apply). That is what makes re-applying a definition idempotent.
+   - A unique-key violation from a concurrent create of the same `packageId`, `productId` or
+     `bundleId` is reported as `409`, never `500`.
+   - Prices: a definition sets prices only for products it creates; their entries are inserted
+     as price versions (section 9's rules apply, and an entry without `validFrom` starts now).
+     For a product that already exists, every price entry must already exist exactly as a stored
+     version: an entry **with** `validFrom` must match a stored version, and an entry **without**
+     `validFrom` must match the product's current price (amount, currency, charge type and
+     installments). Anything else is the `409` in step 1. Price changes to existing products go
+     only through `POST /admin/products/{productId}/prices`. That is what makes re-applying a
+     definition idempotent.
 3. **Never activates.** Publishing stays a separate `activate`.
 4. **Responds `200` with a report**: `outcome` (`CREATED`, `REPLACED` or `UNCHANGED`), what was or
    would be created, reused and replaced, and `warnings`: the publish rules S1-S10 that `activate`
@@ -703,14 +724,37 @@ exactly once.
 `GET /admin/package-definitions/{packageId}` returns any package as a definition, so a package can
 be exported, edited and re-applied.
 
-### Audit: `import_run`
+### Audit: `import_run` and `import_run_package`
 
-Every applied (non-dry-run) definition or workbook writes one `import_run` row in the same
-transaction: `id` (same 7-8 digit identity and CHECK as the other tables), `channel` (`JSON` or
-`EXCEL`), `source_name` (file name, if any), `definition_hash` (SHA-256 of the canonical
-definition), `package_ids`, `outcome`, `created_by` (the same placeholder as prices until admin
-authentication exists) and `created_at`. A failed apply writes nothing, including no audit row,
-because the transaction rolls back; the error report is returned instead.
+Both tables come from `V5__import_runs.sql`. Every applied (non-dry-run) upload, a definition or a
+workbook, writes one `import_run` row, plus one `import_run_package` row per package in it, in
+the same transaction as the catalog writes. Dry runs and failed applies write neither: a failed
+apply rolls back and returns the error report instead.
+
+```sql
+-- import_run: one row per applied upload
+id            bigint       GENERATED BY DEFAULT AS IDENTITY
+              (START WITH 1000000 MINVALUE 1000000 MAXVALUE 99999999) PRIMARY KEY
+              CHECK (id BETWEEN 1000000 AND 99999999)
+channel       varchar(16)  NOT NULL CHECK (channel IN ('JSON', 'EXCEL'))
+source_name   varchar(255)                          -- workbook file name; null for JSON
+created_by    varchar(255) NOT NULL                 -- same placeholder as prices until
+                                                    -- admin authentication exists
+created_at    timestamptz  NOT NULL DEFAULT now()
+```
+
+```sql
+-- import_run_package: one row per package in an applied upload
+id              bigint      GENERATED BY DEFAULT AS IDENTITY
+                (START WITH 1000000 MINVALUE 1000000 MAXVALUE 99999999) PRIMARY KEY
+                CHECK (id BETWEEN 1000000 AND 99999999)
+import_run_id   bigint      NOT NULL REFERENCES import_run (id) ON DELETE CASCADE
+package_id      varchar(64) NOT NULL REFERENCES package (package_id)
+outcome         varchar(16) NOT NULL CHECK (outcome IN ('CREATED', 'REPLACED', 'UNCHANGED'))
+definition_hash char(64)    NOT NULL                -- SHA-256 hex of that package's
+                                                    -- canonical definition
+UNIQUE (import_run_id, package_id)
+```
 
 ### Excel adapter
 
@@ -726,10 +770,23 @@ because the transaction rolls back; the error report is returned instead.
   - `bundle_items`: `package_id`, `bundle_id`, `product_id`, `position`
   (`position` orders a bundle's products and child bundles together, so it maps to the item order
   of the definition.)
-- `POST /admin/imports` (multipart `.xlsx`, `?dryRun=true` optional): reads every cell as text,
-  groups rows by `package_id` into one definition per package, and applies them all through the
-  core **in one transaction for the whole workbook**: one bad package means nothing is written.
-  Errors are reported with sheet, row and column. Limits: 5 MB per file, 10,000 rows per sheet.
+- Cells: the template formats every column as Text, and the adapter accepts only text cells. A
+  cell Excel stored as a number, date or boolean is rejected with its sheet, row and column and
+  the message to re-enter it as text. `required` is the text `true` or `false`; `amount`,
+  `installments`, `min_select`, `max_select` and `position` are text that must parse as numbers;
+  `valid_from` and `valid_to` are ISO-8601 text with an offset.
+- Grouping: `packages`, `bundles` and `bundle_items` rows belong to their `package_id`. A
+  `products` row belongs to every package whose `bundle_items` rows reference it, so a shared
+  product is written once in the workbook. `attributes` and `prices` rows attach to their
+  `product_id`. A `products` row that no `bundle_items` row references is an error
+  (`UNREFERENCED_PRODUCT`, pointing at its sheet and row), and so are the `attributes` and
+  `prices` rows of such a product.
+- `POST /admin/imports` (multipart `.xlsx`, `?dryRun=true` optional): builds one definition per
+  package as above and applies them all through the core **in one transaction for the whole
+  workbook**: one bad package means nothing is written. That transaction locks every package it
+  touches, in a fixed order (by `package_id`) to avoid deadlocks, under the same rules as a
+  single definition. Errors are reported with sheet, row and column. Limits: 5 MB per file,
+  10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
   package, so export and re-import round-trip.
 - Uses Apache POI (a new dependency of catalog-service, needed for `.xlsx`).
