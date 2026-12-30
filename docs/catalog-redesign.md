@@ -42,7 +42,8 @@ with their current prices.
 | Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT bundles must hold them. |
 | Products in ACTIVE packages | Can't be switched off. `is_active` stays, but changing it is refused while any ACTIVE package contains the product. |
 | Editing ACTIVE packages | Structure is frozen once ACTIVE. A change means a new package. Prices can still change, through new price versions. |
-| Order validation | A catalog endpoint, `POST /packages/{packageId}/selections/validate`. Order-service calls it and snapshots the result; billing can re-check a selection with it. |
+| Order validation | A catalog endpoint, `POST /packages/{packageId}/selections/validate`. Order-service calls it and snapshots the result; billing can re-check a selection with it, including for packages retired after the order (`includeRetired=true`). |
+| Status | Only `package` has a lifecycle status. Association rows (`package_bundle`, `bundle_product`) have no status or active flag of their own: whether a bundle or product is visible or orderable is always derived from its package's `status` at query time. One source of truth, so retiring a package is one row update and can never leave part of it visible. |
 
 ## 2. Current state and goal
 
@@ -286,6 +287,13 @@ package to `ACTIVE` (setting `activated_at`) or returns `422` listing **every** 
 the admin can fix everything in one pass. Only `ACTIVE` packages are visible to customers or
 orderable. Some rules are also enforced by the database at all times.
 
+Status lives only on `package`. Retiring updates that one row; the package's `package_bundle`
+and `bundle_product` rows, attributes and prices are untouched and kept for history. Every
+customer-facing read (`GET /packages`, `GET /packages/{packageId}`, `selections/validate`) checks
+the package's status first and never loads the tree of a package that isn't `ACTIVE`. Do not add
+status or active flags to association rows: a copy of the package's status could disagree with
+it. To see association rows with their package's status, join to `package` (or use a view).
+
 | ID | Rule | Enforced by |
 |---|---|---|
 | S1 | The package has at least one top-level bundle. | activate |
@@ -423,9 +431,14 @@ tree is known from `productId` alone.
 
 A read-only check: it changes nothing and can be called any number of times.
 
+Query parameter `includeRetired` (default `false`): when `true`, a `RETIRED` package is validated
+like an `ACTIVE` one. Billing uses it for its safety check, because an order placed while the
+package was ACTIVE stays valid after the package is retired, and a retired package's structure
+can't have changed (it was frozen while ACTIVE). `DRAFT` packages are never validated.
+
 What it checks:
 
-1. The package is `ACTIVE`.
+1. The package is `ACTIVE` (or `RETIRED`, when `includeRetired=true`).
 2. Every selected product is active and belongs to this package, and none is selected twice.
 3. Walking the tree bottom-up: every bundle's picked direct items are within
    `min_select`/`max_select`, and every `required` bundle whose parent is in play has a pick.
@@ -452,7 +465,7 @@ Request:
       "currency": "INR", "installments": null } ] }
 ```
 
-`404`: the package is unknown or not `ACTIVE`.
+`404`: the package is unknown, a `DRAFT`, or `RETIRED` without `includeRetired=true`.
 
 `422`: the selection breaks one or more rules:
 
@@ -483,9 +496,10 @@ Behaviour:
 - Order-service calls it once, **before** its database transaction (as `createOrder` does with
   catalog today), then copies the returned `items` into the order. That copy is the price
   snapshot: priced by catalog, never by the client.
-- Billing's safety check calls it with the order's selections and **without** `expectedAmount`.
-  The selection rules are re-checked, but prices are not compared, because the order's snapshot is
-  authoritative and today's price may legitimately differ.
+- Billing's safety check calls it with the order's selections, **without** `expectedAmount` and
+  with `includeRetired=true`. The selection rules are re-checked, but prices are not compared,
+  because the order's snapshot is authoritative and today's price may legitimately differ, and an
+  order stays checkable after its package is retired.
 - If catalog is down, order creation fails with `503`, the same as today.
 
 ## 11. Migration from the current model
@@ -527,8 +541,9 @@ review on its own.
 6. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, active
    filtering, current prices.
 7. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
-   tested with flat and nested fixtures, one test per rule code, plus price-change and
-   no-`expectedAmount` cases.
+   tested with flat and nested fixtures, one test per rule code, plus price-change,
+   no-`expectedAmount`, and `includeRetired` cases (a RETIRED package is `404` by default and
+   validated with `includeRetired=true`; a DRAFT package is `404` either way).
 8. **Remove the old model**: `V5__drop_products.sql`, the old entity, endpoints, DTOs and tests.
 
 Then: order-service (new request, calling the validate endpoint, the snapshot), designed
