@@ -147,11 +147,12 @@ foreign keys depend on. Business IDs (`package_id = 'PKG_IPHONE_17_BLUE'`) are `
 columns on `package`, `bundle` and `product`, but not primary keys. Every reference between tables
 uses business IDs, not the numeric ids, and foreign keys point at the unique business-ID columns,
 so every table reads directly without joins (`package_bundle` holds `PKG_IPHONE_17_BLUE`,
-`BND_PAYMENT_OPTIONS`). Business IDs are permanent once a package is ACTIVE: orders and events hold copies, and every catalog row that references an ID would
-have to change with it. A business ID can't be renamed once created: if one is mistyped, create
-the package, bundle or product again under the correct ID and use that one; the mistyped row
-stays unused. Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored.
-Seven tables in total.
+`BND_PAYMENT_OPTIONS`). Business IDs are permanent once a package is ACTIVE: orders and events
+hold copies, and every catalog row that references an ID would have to change with it. A
+business ID can't be renamed once created: if one is mistyped, create the package, bundle or
+product again under the correct ID and use that one; the mistyped row stays unused.
+Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored. Seven tables
+in total.
 
 ### `package`
 
