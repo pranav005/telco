@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -147,7 +148,7 @@ class CatalogRepositoriesIntegrationTest {
                 price("PO_36_IPHONE_17", ChargeType.MONTHLY, "2600.00", 36, JAN_1, null),
                 price("PO_INS_MONTHLY_IP17", ChargeType.MONTHLY, "299.00", null, JAN_1, null)));
 
-        CatalogPackage pkg = packages.findById("PKG_IPHONE_17_BLUE").orElseThrow();
+        CatalogPackage pkg = packages.findByPackageId("PKG_IPHONE_17_BLUE").orElseThrow();
         assertThat(pkg.getName()).isEqualTo("iPhone 17 Blue");
         assertThat(pkg.getStatus()).isEqualTo(PackageStatus.DRAFT);
         assertThat(pkg.getActivatedAt()).isNull();
@@ -162,9 +163,9 @@ class CatalogRepositoriesIntegrationTest {
                         tuple("BND_IPHONE_17_BLUE_SPEC", "iPhone 17 Blue", BundleType.SPECIFICATION),
                         tuple("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT),
                         tuple("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE));
-        assertThat(bundles.findById("BND_PAYMENT_OPTIONS").orElseThrow().getCreatedAt()).isNotNull();
+        assertThat(bundles.findByBundleId("BND_PAYMENT_OPTIONS").orElseThrow().getCreatedAt()).isNotNull();
 
-        assertThat(packageBundles.findByIdPackageId("PKG_IPHONE_17_BLUE"))
+        assertThat(packageBundles.findByPackageId("PKG_IPHONE_17_BLUE"))
                 .extracting(PackageBundle::getPackageId, PackageBundle::getBundleId, PackageBundle::getParentBundleId,
                         PackageBundle::isRequired, PackageBundle::getMinSelect, PackageBundle::getMaxSelect,
                         PackageBundle::getDisplayOrder)
@@ -173,7 +174,7 @@ class CatalogRepositoriesIntegrationTest {
                         tuple("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2),
                         tuple("PKG_IPHONE_17_BLUE", "BND_DEVICE_INSURANCE", null, false, 1, 1, 3));
 
-        List<BundleProduct> placements = bundleProducts.findByIdPackageId("PKG_IPHONE_17_BLUE");
+        List<BundleProduct> placements = bundleProducts.findByPackageId("PKG_IPHONE_17_BLUE");
         assertThat(placements)
                 .extracting(BundleProduct::getBundleId, BundleProduct::getProductId, BundleProduct::getDisplayOrder)
                 .containsExactlyInAnyOrder(
@@ -185,12 +186,12 @@ class CatalogRepositoriesIntegrationTest {
                         tuple("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY_IP17", 1));
         List<String> productIds = placements.stream().map(BundleProduct::getProductId).toList();
 
-        CatalogProduct spec = products.findById("SPEC_IPHONE_17_BLUE").orElseThrow();
+        CatalogProduct spec = products.findByProductId("SPEC_IPHONE_17_BLUE").orElseThrow();
         assertThat(spec.getName()).isEqualTo("iPhone 17 Blue");
         assertThat(spec.getProductType()).isEqualTo(CatalogProductType.SPECIFICATION);
         assertThat(spec.isActive()).isTrue();
         assertThat(spec.getCreatedAt()).isNotNull();
-        assertThat(products.findAllById(productIds))
+        assertThat(products.findByProductIdIn(productIds))
                 .extracting(CatalogProduct::getProductId, CatalogProduct::getProductType)
                 .containsExactlyInAnyOrder(
                         tuple("SPEC_IPHONE_17_BLUE", CatalogProductType.SPECIFICATION),
@@ -200,7 +201,7 @@ class CatalogRepositoriesIntegrationTest {
                         tuple("PO_36_IPHONE_17", CatalogProductType.PAYMENT),
                         tuple("PO_INS_MONTHLY_IP17", CatalogProductType.PAYMENT));
 
-        Map<String, String> specSheet = attributes.findByIdProductIdIn(productIds).stream()
+        Map<String, String> specSheet = attributes.findByProductIdIn(productIds).stream()
                 .collect(Collectors.toMap(ProductAttribute::getName, ProductAttribute::getValue));
         assertThat(specSheet).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "RAM", "8 GB",
@@ -229,6 +230,18 @@ class CatalogRepositoriesIntegrationTest {
         });
         assertThat(jdbc.queryForList("SELECT DISTINCT charge_type FROM product_price", String.class))
                 .containsExactlyInAnyOrder("ONE_TIME", "MONTHLY");
+
+        // Every row got a database-generated id from its table's 7-8 digit range.
+        List<Long> ids = new ArrayList<>();
+        ids.add(pkg.getId());
+        bundles.findAll().forEach(b -> ids.add(b.getId()));
+        products.findAll().forEach(p -> ids.add(p.getId()));
+        packageBundles.findAll().forEach(pb -> ids.add(pb.getId()));
+        placements.forEach(bp -> ids.add(bp.getId()));
+        attributes.findAll().forEach(a -> ids.add(a.getId()));
+        reloaded.forEach(p -> ids.add(p.getId()));
+        assertThat(ids).hasSize(1 + 3 + 6 + 3 + 6 + 3 + 5)
+                .allSatisfy(id -> assertThat(id).isBetween(1_000_000L, 99_999_999L));
     }
 
     @Test
@@ -253,14 +266,14 @@ class CatalogRepositoriesIntegrationTest {
                 price("PO_INS_MONTHLY", ChargeType.MONTHLY, "349.50", null, JAN_1, JAN_15_10H),
                 price("PO_INS_MONTHLY", ChargeType.MONTHLY, "299.00", null, JAN_15_10H, null)));
 
-        assertThat(packageBundles.findByIdPackageId("PKG_EXAMPLE"))
+        assertThat(packageBundles.findByPackageId("PKG_EXAMPLE"))
                 .extracting(PackageBundle::getBundleId, PackageBundle::getParentBundleId, PackageBundle::isRequired,
                         PackageBundle::getMinSelect, PackageBundle::getMaxSelect, PackageBundle::getDisplayOrder)
                 .containsExactlyInAnyOrder(
                         tuple("BND_PROTECTION", null, false, 1, null, 1),
                         tuple("BND_DEVICE_INSURANCE", "BND_PROTECTION", false, 1, 1, 1),
                         tuple("BND_PAYMENT_OPTIONS", null, true, 1, 1, 2));
-        assertThat(bundleProducts.findByIdPackageId("PKG_EXAMPLE"))
+        assertThat(bundleProducts.findByPackageId("PKG_EXAMPLE"))
                 .extracting(BundleProduct::getBundleId, BundleProduct::getProductId, BundleProduct::getDisplayOrder)
                 .containsExactlyInAnyOrder(
                         tuple("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", 2),
@@ -311,8 +324,8 @@ class CatalogRepositoriesIntegrationTest {
         packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", "iPhone 17 Blue"));
 
         assertRejected(() -> packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", "Mistyped duplicate")),
-                UNIQUE_VIOLATION, "pk_package");
-        assertThat(packages.findById("PKG_IPHONE_17_BLUE").orElseThrow().getName()).isEqualTo("iPhone 17 Blue");
+                UNIQUE_VIOLATION, "uq_package_package_id");
+        assertThat(packages.findByPackageId("PKG_IPHONE_17_BLUE").orElseThrow().getName()).isEqualTo("iPhone 17 Blue");
     }
 
     @Test
@@ -321,8 +334,8 @@ class CatalogRepositoriesIntegrationTest {
         attributes.save(new ProductAttribute("SPEC_IPHONE_17_BLUE", "RAM", "8 GB"));
 
         assertRejected(() -> attributes.save(new ProductAttribute("SPEC_IPHONE_17_BLUE", "RAM", "16 GB")),
-                UNIQUE_VIOLATION, "pk_product_attribute");
-        assertThat(attributes.findByIdProductIdIn(List.of("SPEC_IPHONE_17_BLUE")))
+                UNIQUE_VIOLATION, "uq_product_attribute");
+        assertThat(attributes.findByProductIdIn(List.of("SPEC_IPHONE_17_BLUE")))
                 .extracting(ProductAttribute::getValue)
                 .containsExactly("8 GB");
     }

@@ -9,8 +9,11 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /**
  * A component of a package, for example PO_12_IPHONE_17. Table {@code product}. Named apart from
@@ -18,11 +21,17 @@ import jakarta.persistence.Table;
  * until step 8.
  */
 @Entity(name = "CatalogProduct")
-@Table(name = "product")
-public class CatalogProduct extends AssignedIdEntity<String> {
+@Table(name = "product",
+        uniqueConstraints = @UniqueConstraint(name = "uq_product_product_id", columnNames = "product_id"))
+public class CatalogProduct {
 
     @Id
-    @Column(name = "product_id", length = 64)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
+    private Long id;
+
+    /** Business ID, unique and permanent; references from other tables use it. */
+    @Column(name = "product_id", nullable = false, updatable = false, length = 64)
     private String productId;
 
     @Column(name = "name", nullable = false)
@@ -51,9 +60,8 @@ public class CatalogProduct extends AssignedIdEntity<String> {
         this.active = true;
     }
 
-    @Override
-    public String getId() {
-        return productId;
+    public Long getId() {
+        return id;
     }
 
     public String getProductId() {

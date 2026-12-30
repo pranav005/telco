@@ -9,19 +9,28 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /**
  * A group of products (and optionally child bundles), for example BND_PAYMENT_OPTIONS. Its place
  * in a package, rules and order live on {@link PackageBundle}. Table {@code bundle}.
  */
 @Entity(name = "CatalogBundle")
-@Table(name = "bundle")
-public class CatalogBundle extends AssignedIdEntity<String> {
+@Table(name = "bundle",
+        uniqueConstraints = @UniqueConstraint(name = "uq_bundle_bundle_id", columnNames = "bundle_id"))
+public class CatalogBundle {
 
     @Id
-    @Column(name = "bundle_id", length = 64)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
+    private Long id;
+
+    /** Business ID, unique and permanent; references from other tables use it. */
+    @Column(name = "bundle_id", nullable = false, updatable = false, length = 64)
     private String bundleId;
 
     @Column(name = "name", nullable = false)
@@ -44,9 +53,8 @@ public class CatalogBundle extends AssignedIdEntity<String> {
         this.bundleType = bundleType;
     }
 
-    @Override
-    public String getId() {
-        return bundleId;
+    public Long getId() {
+        return id;
     }
 
     public String getBundleId() {

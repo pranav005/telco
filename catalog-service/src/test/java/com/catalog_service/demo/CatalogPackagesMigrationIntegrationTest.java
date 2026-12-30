@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,7 @@ import org.postgresql.util.ServerErrorMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -23,9 +25,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Schema tests for V4__catalog_packages.sql (docs/catalog-redesign.md, section 5). There are no
- * entities for these tables yet, so rows are written with plain SQL and every rejection is
- * checked against the SQLState and the name of the constraint that must fire.
+ * Schema tests for V4__catalog_packages.sql (docs/catalog-redesign.md, section 5). Rows are
+ * written with plain SQL, independent of the entities, and every rejection is checked against the
+ * SQLState and the name of the constraint that must fire.
  */
 @SpringBootTest
 @Testcontainers
@@ -35,6 +37,7 @@ class CatalogPackagesMigrationIntegrationTest {
     private static final String FOREIGN_KEY_VIOLATION = "23503";
     private static final String CHECK_VIOLATION = "23514";
     private static final String EXCLUSION_VIOLATION = "23P01";
+    private static final String SEQUENCE_LIMIT_EXCEEDED = "2200H";
 
     private static final OffsetDateTime JAN_1 = OffsetDateTime.of(2027, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
     private static final OffsetDateTime JAN_15_10H = OffsetDateTime.of(2027, 1, 15, 10, 0, 0, 0, ZoneOffset.UTC);
@@ -239,7 +242,7 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackageBundle(pkg, insurance, null, false, 1, 1, 2);
 
         assertRejected(() -> insertPackageBundle(pkg, insurance, protection, false, 1, 1, 1),
-                UNIQUE_VIOLATION, "pk_package_bundle");
+                UNIQUE_VIOLATION, "uq_package_bundle");
     }
 
     @Test
@@ -304,14 +307,94 @@ class CatalogPackagesMigrationIntegrationTest {
         insertAttribute(spec, "RAM", "8 GB");
 
         assertRejected(() -> insertAttribute(spec, "RAM", "16 GB"),
-                UNIQUE_VIOLATION, "pk_product_attribute");
+                UNIQUE_VIOLATION, "uq_product_attribute");
     }
 
     @Test
     void rejectsADuplicatePackageId() {
         insertPackage("PKG_IPHONE_17_BLUE");
 
-        assertRejected(() -> insertPackage("PKG_IPHONE_17_BLUE"), UNIQUE_VIOLATION, "pk_package");
+        assertRejected(() -> insertPackage("PKG_IPHONE_17_BLUE"), UNIQUE_VIOLATION, "uq_package_package_id");
+    }
+
+    @Test
+    void rejectsADuplicateBundleId() {
+        insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+
+        assertRejected(() -> insertBundle("BND_PAYMENT_OPTIONS", "SERVICE"), UNIQUE_VIOLATION, "uq_bundle_bundle_id");
+    }
+
+    @Test
+    void rejectsADuplicateProductId() {
+        insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertProduct("PO_12_IPHONE_17", "SERVICE"), UNIQUE_VIOLATION, "uq_product_product_id");
+    }
+
+    @Test
+    void generatesSevenDigitIdsStartingAt1000000InEveryTable() {
+        long pkg = jdbc.queryForObject(
+                "INSERT INTO package (package_id, name) VALUES ('PKG_A', 'A') RETURNING id", Long.class);
+        long secondPkg = jdbc.queryForObject(
+                "INSERT INTO package (package_id, name) VALUES ('PKG_B', 'B') RETURNING id", Long.class);
+        long bundle = jdbc.queryForObject("""
+                INSERT INTO bundle (bundle_id, name, bundle_type) VALUES ('BND_A', 'A', 'PAYMENT') RETURNING id
+                """, Long.class);
+        long product = jdbc.queryForObject("""
+                INSERT INTO product (product_id, name, product_type) VALUES ('PO_A', 'A', 'PAYMENT') RETURNING id
+                """, Long.class);
+        long packageBundle = jdbc.queryForObject("""
+                INSERT INTO package_bundle
+                    (package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
+                VALUES ('PKG_A', 'BND_A', NULL, true, 1, 1, 1) RETURNING id
+                """, Long.class);
+        long bundleProduct = jdbc.queryForObject("""
+                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order)
+                VALUES ('PKG_A', 'BND_A', 'PO_A', 1) RETURNING id
+                """, Long.class);
+        long attribute = jdbc.queryForObject("""
+                INSERT INTO product_attribute (product_id, name, value) VALUES ('PO_A', 'RAM', '8 GB') RETURNING id
+                """, Long.class);
+        long price = jdbc.queryForObject("""
+                INSERT INTO product_price (product_id, charge_type, amount, currency, valid_from, created_by)
+                VALUES ('PO_A', 'ONE_TIME', 100.00, 'INR', now(), 'test') RETURNING id
+                """, Long.class);
+
+        assertThat(List.of(pkg, bundle, product, packageBundle, bundleProduct, attribute, price))
+                .containsOnly(1_000_000L);
+        assertThat(String.valueOf(pkg)).hasSize(7);
+        assertThat(secondPkg).isEqualTo(1_000_001L);
+    }
+
+    @Test
+    void everyIdSequenceIsLimitedTo1000000Through99999999() {
+        List<String> tables = List.of("package", "bundle", "product", "package_bundle", "bundle_product",
+                "product_attribute", "product_price");
+        for (String table : tables) {
+            Map<String, Object> sequence = jdbc.queryForMap("""
+                    SELECT s.start_value, s.min_value, s.max_value, s.increment_by, s.cycle
+                    FROM pg_sequences s
+                    WHERE format('%I.%I', s.schemaname, s.sequencename)::regclass
+                          = pg_get_serial_sequence(?, 'id')::regclass
+                    """, table);
+            assertThat(sequence).as(table).containsAllEntriesOf(Map.of(
+                    "start_value", 1_000_000L,
+                    "min_value", 1_000_000L,
+                    "max_value", 99_999_999L,
+                    "increment_by", 1L,
+                    "cycle", false));
+        }
+    }
+
+    @Test
+    void refusesToGenerateAnIdBeyond99999999() {
+        jdbc.queryForObject("SELECT setval(pg_get_serial_sequence('package', 'id'), 99999999)", Long.class);
+
+        assertThatThrownBy(() -> insertPackage("PKG_ONE_TOO_MANY"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .isInstanceOfSatisfying(PSQLException.class,
+                        e -> assertThat(e.getSQLState()).isEqualTo(SEQUENCE_LIMIT_EXCEEDED));
     }
 
     @Test

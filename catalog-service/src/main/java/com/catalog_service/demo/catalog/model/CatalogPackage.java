@@ -10,16 +10,25 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /** What the customer buys, for example PKG_IPHONE_17_BLUE. Table {@code package}. */
 @Entity(name = "CatalogPackage")
-@Table(name = "package")
-public class CatalogPackage extends AssignedIdEntity<String> {
+@Table(name = "package",
+        uniqueConstraints = @UniqueConstraint(name = "uq_package_package_id", columnNames = "package_id"))
+public class CatalogPackage {
 
     @Id
-    @Column(name = "package_id", length = 64)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
+    private Long id;
+
+    /** Business ID, unique and permanent; references from other tables use it. */
+    @Column(name = "package_id", nullable = false, updatable = false, length = 64)
     private String packageId;
 
     @Column(name = "name", nullable = false)
@@ -50,9 +59,8 @@ public class CatalogPackage extends AssignedIdEntity<String> {
         this.status = PackageStatus.DRAFT;
     }
 
-    @Override
-    public String getId() {
-        return packageId;
+    public Long getId() {
+        return id;
     }
 
     public String getPackageId() {

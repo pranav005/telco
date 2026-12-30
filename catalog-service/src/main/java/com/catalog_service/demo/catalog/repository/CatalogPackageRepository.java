@@ -1,8 +1,12 @@
 package com.catalog_service.demo.catalog.repository;
 
+import java.util.Optional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.catalog_service.demo.catalog.model.CatalogPackage;
 
-public interface CatalogPackageRepository extends JpaRepository<CatalogPackage, String> {
+public interface CatalogPackageRepository extends JpaRepository<CatalogPackage, Long> {
+
+    Optional<CatalogPackage> findByPackageId(String packageId);
 }
