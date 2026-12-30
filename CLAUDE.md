@@ -43,10 +43,11 @@ guessing. Don't change the design document unless asked.
 - Enumerations are `varchar` with a `CHECK` constraint and a Java enum (`@Enumerated(STRING)`).
 - Money is `numeric(12,2)` / `BigDecimal`, never floating point. Currencies are ISO codes.
 - Timestamps are `timestamptz` / `Instant`.
-- Catalog identifiers: business IDs (`PKG_...`, `BND_...`, `PO_...`) are the primary keys, and
-  every reference uses them (`package_id`, `bundle_id`, `product_id`). No numeric ids, except
-  `product_price.id` (a price has no business ID; never exposed). IDs are permanent once a package
-  is ACTIVE.
+- Catalog identifiers: every catalog table's primary key is a database-generated numeric `id`
+  (identity, 1000000-99999999, so 7 or 8 digits). Business IDs (`PKG_...`, `BND_...`, `PO_...`)
+  are unique columns, not keys, but every reference between tables uses them (`package_id`,
+  `bundle_id`, `product_id`), never the numeric ids. Business IDs are permanent once a package is
+  ACTIVE.
 - Error responses: `404` unknown, `409` conflict with current state, `422` well-formed request
   that breaks a business rule (with every violation listed), `400` malformed request, `503` a
   dependency is down.

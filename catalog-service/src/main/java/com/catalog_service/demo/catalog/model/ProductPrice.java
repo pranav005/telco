@@ -1,0 +1,118 @@
+package com.catalog_service.demo.catalog.model;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.SourceType;
+import org.hibernate.type.SqlTypes;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+/**
+ * A versioned charge for a product, valid from {@code validFrom} until {@code validTo} (null =
+ * open-ended). Table {@code product_price}. The numeric id is internal and never exposed.
+ */
+@Entity
+@Table(name = "product_price")
+public class ProductPrice {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
+    private Long id;
+
+    @Column(name = "product_id", nullable = false, length = 64)
+    private String productId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "charge_type", nullable = false, length = 16)
+    private ChargeType chargeType;
+
+    @Column(name = "amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal amount;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "currency", nullable = false, length = 3)
+    private String currency;
+
+    /** Null means no fixed term. */
+    @Column(name = "installments")
+    private Integer installments;
+
+    @Column(name = "valid_from", nullable = false)
+    private Instant validFrom;
+
+    @Column(name = "valid_to")
+    private Instant validTo;
+
+    @Column(name = "created_by", nullable = false)
+    private String createdBy;
+
+    @CreationTimestamp(source = SourceType.DB)
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    protected ProductPrice() {
+    }
+
+    public ProductPrice(String productId, ChargeType chargeType, BigDecimal amount, String currency,
+            Integer installments, Instant validFrom, Instant validTo, String createdBy) {
+        this.productId = productId;
+        this.chargeType = chargeType;
+        this.amount = amount;
+        this.currency = currency;
+        this.installments = installments;
+        this.validFrom = validFrom;
+        this.validTo = validTo;
+        this.createdBy = createdBy;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getProductId() {
+        return productId;
+    }
+
+    public ChargeType getChargeType() {
+        return chargeType;
+    }
+
+    public BigDecimal getAmount() {
+        return amount;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public Integer getInstallments() {
+        return installments;
+    }
+
+    public Instant getValidFrom() {
+        return validFrom;
+    }
+
+    public Instant getValidTo() {
+        return validTo;
+    }
+
+    public String getCreatedBy() {
+        return createdBy;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+}
