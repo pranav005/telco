@@ -143,8 +143,10 @@ reference uses them, so every table reads directly without joins (`package_bundl
 `PKG_IPHONE_17_BLUE`, `BND_PAYMENT_OPTIONS`). The one numeric key is `product_price.id`, internal
 and never exposed, because a price has no business ID. Business IDs are permanent once a package
 is ACTIVE: orders and events hold copies, and every catalog row that references an ID would
-have to change with it. Fix typos while the package is still DRAFT. Enumerations are `varchar`
-with a `CHECK`, matching how `orders.status` is stored. Seven tables in total.
+have to change with it. A business ID can't be renamed once created: if one is mistyped, create
+the package, bundle or product again under the correct ID and use that one; the mistyped row
+stays unused. Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored.
+Seven tables in total.
 
 ### `package`
 
@@ -537,7 +539,7 @@ separately and merged together with this work.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | A cycle in `parent_bundle_id` | Tree walks loop forever | S8 at publish; tree assembly also stops at the S9 depth limit as a safety net |
-| Business IDs are the keys | A mistyped ID is referenced by every row under it, and copies reach orders and events | IDs are permanent once ACTIVE; review them before activate; fix typos while DRAFT by replacing the structure (`PUT .../structure`) |
+| Business IDs are the keys | A mistyped ID is referenced by every row under it, and copies reach orders and events | Review IDs before creating them; a mistyped ID is permanent, so create the item again under the correct ID and leave the mistyped one unused; deleting unused DRAFT items is on the roadmap |
 | Frozen ACTIVE packages | Even a small change (dropping the 36-month plan) needs a new package and a retire | Accepted for now; package versions are on the roadmap |
 | A price expires with no successor | A PAYMENT product has no current price; the package becomes unorderable | Reject price changes that leave a gap while the package is ACTIVE |
 | `btree_gist` needs `CREATE EXTENSION` | Fails on managed databases without that privilege | Fine in the compose and Testcontainers Postgres; check before any managed deployment |
@@ -555,3 +557,4 @@ separately and merged together with this work.
 - **Image upload**: only an `imageUrl` attribute is stored.
 - **Package versions**: editing an ACTIVE package by activating a new version (today its
   structure is frozen).
+- **Deleting unused DRAFT packages, bundles and products**, to clean up mistyped IDs.
