@@ -413,7 +413,7 @@ A minimal surface to build and publish a package. Authentication is out of scope
 | Endpoint | Does | Rules |
 |---|---|---|
 | `POST /admin/products` | Create a product with its attributes | ID unique; type valid |
-| `POST /admin/products/{productId}/prices` | Add a price version (`valid_from`, optional `valid_to`); closes the open-ended current price at `valid_from` | PAYMENT products only; no overlap (database) |
+| `POST /admin/products/{productId}/prices` | Add a price version (optional `valid_from`, default now; optional `valid_to`); closes the open-ended current price at `valid_from` | PAYMENT products only; `valid_from` not in the past (`422 VALID_FROM_IN_PAST`); no overlap (database) |
 | `POST /admin/bundles` | Create a bundle | ID unique |
 | `POST /admin/packages` | Create a package in `DRAFT` | ID unique |
 | `PUT /admin/packages/{packageId}/structure` | Replace the package's whole tree (bundles at any depth, with rules and order, and their products) in one request | `DRAFT` only (frozen once ACTIVE); S3 by the database |
@@ -428,6 +428,10 @@ so the publish-time checks never see a half-updated tree.
 - **Prices are inserted, never updated.** A change closes the current row's `valid_to` and
   inserts a new row starting at the same instant.
 - A scheduled sale is a row with a future `valid_from`.
+- **A version may not start in the past**, so stored history can't be rewritten quietly.
+  `valid_from` is optional and defaults to now (server time, whole microseconds); an earlier
+  `valid_from` is rejected with `422 VALID_FROM_IN_PAST`. `valid_to` must still be after the
+  effective `valid_from`.
 - The `EXCLUDE` constraint guarantees at most one price per product at any instant.
 - **Orders don't depend on price history.** Orders snapshot the amount at checkout (section 10),
   so history exists for audit, support and scheduling, not for billing.

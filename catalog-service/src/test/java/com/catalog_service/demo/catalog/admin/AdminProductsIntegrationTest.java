@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
@@ -33,6 +35,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * The products admin API end to end against Postgres 17 (docs/catalog-redesign.md, sections 8
  * and 9). Expectations come from the design document's worked example and from the product_price
  * constraints; stored rows are read back with plain SQL.
+ *
+ * <p>The service's clock is replaced by {@link #CLOCK}, set to {@link #NOW} before each test. NOW
+ * is before every fixed date used here, so those dates stay in the future (a price version may
+ * not start in the past) whatever the real date is.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -42,6 +48,8 @@ class AdminProductsIntegrationTest {
     private static final Instant JAN_1 = Instant.parse("2027-01-01T00:00:00Z");
     private static final Instant JAN_15_10H = Instant.parse("2027-01-15T10:00:00Z");
     private static final Instant JAN_20 = Instant.parse("2027-01-20T00:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-01T00:00:00Z");
+    private static final MutableClock CLOCK = new MutableClock(NOW);
 
     @Container
     @ServiceConnection
@@ -51,9 +59,16 @@ class AdminProductsIntegrationTest {
     private MockMvc mockMvc;
     @Autowired
     private JdbcTemplate jdbc;
+    @TestBean
+    private Clock clock;
+
+    static Clock clock() {
+        return CLOCK;
+    }
 
     @BeforeEach
-    void emptyCatalogTables() {
+    void emptyCatalogTablesAndResetTheClock() {
+        CLOCK.setInstant(NOW);
         jdbc.execute("""
                 TRUNCATE product_price, product_attribute, bundle_product, package_bundle,
                          product, bundle, package RESTART IDENTITY
@@ -335,6 +350,87 @@ class AdminProductsIntegrationTest {
     }
 
     @Test
+    void validFromBeforeNowIsRejectedWith422AndNothingIsStored() throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, NOW.minusNanos(1_000), null)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.error").value("UNPROCESSABLE"))
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("VALID_FROM_IN_PAST"))
+                .andExpect(jsonPath("$.violations[0].field").value("validFrom"));
+
+        assertThat(count("product_price")).isZero();
+    }
+
+    @Test
+    void validFromEqualToNowIsAccepted() throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, NOW, null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom").value("2026-11-01T00:00:00Z"));
+
+        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), NOW, null));
+    }
+
+    @Test
+    void omittedValidFromStartsTheVersionNowInWholeMicroseconds() throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+        CLOCK.setInstant(Instant.parse("2026-11-01T09:30:00.123456789Z"));
+        Instant nowInMicros = Instant.parse("2026-11-01T09:30:00.123456Z");
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, null, JAN_1)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom").value("2026-11-01T09:30:00.123456Z"))
+                .andExpect(jsonPath("$.validTo").value("2027-01-01T00:00:00Z"));
+
+        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
+                new PriceRow(new BigDecimal("7000.00"), nowInMicros, JAN_1));
+    }
+
+    @Test
+    void omittedValidFromClosesTheOpenPriceNow() throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+        CLOCK.setInstant(JAN_15_10H);
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, null, JAN_20)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom").value("2027-01-15T10:00:00Z"));
+
+        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
+                new PriceRow(new BigDecimal("7000.00"), JAN_1, JAN_15_10H),
+                new PriceRow(new BigDecimal("6300.00"), JAN_15_10H, JAN_20));
+    }
+
+    @Test
+    void omittedValidFromStillNeedsValidToAfterNow() throws Exception {
+        createPaymentProduct("PO_12_IPHONE_17");
+
+        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, null, NOW)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("VALID_TO_NOT_AFTER_VALID_FROM"));
+
+        assertThat(count("product_price")).isZero();
+    }
+
+    @Test
+    void validFromInThePastIsListedTogetherWithTheOtherPriceRules() throws Exception {
+        createProduct("""
+                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION"}
+                """).andExpect(status().isCreated());
+
+        addPrice("SPEC_IPHONE_17_BLUE", "ONE_TIME", "79900.00", 12, NOW.minusSeconds(60), NOW.minusSeconds(120))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.violations[*].rule").value(containsInAnyOrder("NOT_PAYMENT_PRODUCT",
+                        "ONE_TIME_WITH_INSTALLMENTS", "VALID_FROM_IN_PAST", "VALID_TO_NOT_AFTER_VALID_FROM")));
+
+        assertThat(count("product_price")).isZero();
+    }
+
+    @Test
     void zeroAmountAndOneTimeChargesAreAccepted() throws Exception {
         createPaymentProduct("PO_OTC_IPHONE_17");
 
@@ -374,12 +470,14 @@ class AdminProductsIntegrationTest {
         return mockMvc.perform(post("/admin/products").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
+    /** A null {@code validFrom} leaves the field out of the request. */
     private ResultActions addPrice(String productId, String chargeType, String amount, Integer installments,
             Instant validFrom, Instant validTo) throws Exception {
         String body = """
                 {"chargeType": "%s", "amount": %s, "currency": "INR", "installments": %s,
-                 "validFrom": "%s", "validTo": %s}
-                """.formatted(chargeType, amount, installments, validFrom,
+                 %s"validTo": %s}
+                """.formatted(chargeType, amount, installments,
+                validFrom == null ? "" : "\"validFrom\": \"" + validFrom + "\", ",
                 validTo == null ? "null" : "\"" + validTo + "\"");
         return mockMvc.perform(post("/admin/products/{productId}/prices", productId)
                 .contentType(MediaType.APPLICATION_JSON).content(body));

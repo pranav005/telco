@@ -1,5 +1,8 @@
 package com.catalog_service.demo.catalog.admin;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -46,12 +49,14 @@ public class AdminProductService {
     private final CatalogProductRepository products;
     private final ProductAttributeRepository attributes;
     private final ProductPriceRepository prices;
+    private final Clock clock;
 
     public AdminProductService(CatalogProductRepository products, ProductAttributeRepository attributes,
-            ProductPriceRepository prices) {
+            ProductPriceRepository prices, Clock clock) {
         this.products = products;
         this.attributes = attributes;
         this.prices = prices;
+        this.clock = clock;
     }
 
     @Transactional
@@ -81,8 +86,9 @@ public class AdminProductService {
     }
 
     /**
-     * Adds a price version. When the product's open-ended version starts before the new one, it is
-     * closed at the new {@code validFrom} first, in the same transaction; any overlap left after
+     * Adds a price version. It starts at {@code validFrom}, or now when that is omitted, and may not
+     * start in the past. When the product's open-ended version starts before the new one, it is
+     * closed at the new version's start first, in the same transaction; any overlap left after
      * that is rejected by the EXCLUDE constraint, so nothing already stored is rewritten.
      */
     @Transactional
@@ -92,28 +98,32 @@ public class AdminProductService {
                 .orElseThrow(() -> AdminApiException.notFound("Product " + productId + " does not exist",
                         new Violation("UNKNOWN_PRODUCT", null, "no product with business ID " + productId)));
 
-        List<Violation> violations = priceRuleViolations(product, request);
+        // Whole microseconds, like timestamptz, so the instant compared here is the one stored.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant validFrom = request.validFrom() == null ? now : request.validFrom();
+
+        List<Violation> violations = priceRuleViolations(product, request, validFrom, now);
         if (!violations.isEmpty()) {
             throw AdminApiException.unprocessable("Price version for " + productId + " breaks catalog rules",
                     violations);
         }
 
         Optional<ProductPrice> open = prices.findByProductIdAndValidToIsNull(productId)
-                .filter(current -> current.getValidFrom().isBefore(request.validFrom()));
+                .filter(current -> current.getValidFrom().isBefore(validFrom));
         open.ifPresent(current -> {
-            current.closeAt(request.validFrom());
+            current.closeAt(validFrom);
             // Write the close before the insert: the EXCLUDE constraint is checked per statement.
             prices.flush();
         });
 
         try {
             ProductPrice saved = prices.saveAndFlush(new ProductPrice(productId, request.chargeType(),
-                    request.amount(), request.currency(), request.installments(), request.validFrom(),
-                    request.validTo(), CREATED_BY));
+                    request.amount(), request.currency(), request.installments(), validFrom, request.validTo(),
+                    CREATED_BY));
             return PriceVersionResponse.from(saved);
         } catch (DataIntegrityViolationException e) {
             if (EXCLUSION_VIOLATION.equals(sqlState(e))) {
-                String period = "[" + request.validFrom() + ", " + (request.validTo() == null ? "open" : request.validTo()) + ")";
+                String period = "[" + validFrom + ", " + (request.validTo() == null ? "open" : request.validTo()) + ")";
                 throw AdminApiException.conflict("Price version " + period + " overlaps a stored version of " + productId,
                         new Violation("PRICE_OVERLAP", "validFrom",
                                 "the period " + period + " overlaps an existing price version of " + productId
@@ -137,8 +147,12 @@ public class AdminProductService {
         return violations;
     }
 
-    /** The checks of product_price that span fields, plus "PAYMENT products only" (section 8). */
-    private static List<Violation> priceRuleViolations(CatalogProduct product, AddPriceRequest request) {
+    /**
+     * The checks of product_price that span fields, plus "PAYMENT products only" and "not in the
+     * past" (sections 8 and 9). {@code validFrom} is the version's effective start.
+     */
+    private static List<Violation> priceRuleViolations(CatalogProduct product, AddPriceRequest request,
+            Instant validFrom, Instant now) {
         List<Violation> violations = new ArrayList<>();
         if (product.getProductType() != CatalogProductType.PAYMENT) {
             violations.add(new Violation("NOT_PAYMENT_PRODUCT", null, "only PAYMENT products have prices; "
@@ -148,7 +162,12 @@ public class AdminProductService {
             violations.add(new Violation("ONE_TIME_WITH_INSTALLMENTS", "installments",
                     "a ONE_TIME charge has no installments"));
         }
-        if (request.validTo() != null && !request.validTo().isAfter(request.validFrom())) {
+        if (validFrom.isBefore(now)) {
+            violations.add(new Violation("VALID_FROM_IN_PAST", "validFrom",
+                    "validFrom " + validFrom + " is before the current time " + now
+                            + "; a price version may not start in the past"));
+        }
+        if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
             violations.add(new Violation("VALID_TO_NOT_AFTER_VALID_FROM", "validTo",
                     "validTo must be after validFrom"));
         }

@@ -3,6 +3,7 @@ package com.catalog_service.demo.catalog.admin;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -157,6 +158,19 @@ class AdminProductControllerTest {
                 .andExpect(jsonPath("$.id").doesNotExist());
     }
 
+    @Test
+    void addPriceWithoutValidFromIsPassedToTheServiceWithNoStart() throws Exception {
+        when(service.addPrice(eq("PO_12_IPHONE_17"), argThat(request -> request.validFrom() == null)))
+                .thenReturn(new PriceVersionResponse("PO_12_IPHONE_17", ChargeType.MONTHLY,
+                        new BigDecimal("7000.00"), "INR", 12, Instant.parse("2027-01-01T00:00:00Z"), null));
+
+        postJson("/admin/products/PO_12_IPHONE_17/prices", """
+                {"chargeType": "MONTHLY", "amount": 7000.00, "currency": "INR", "installments": 12}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom").value("2027-01-01T00:00:00Z"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', textBlock = """
             missing chargeType    | {"amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00Z"}                           | chargeType
@@ -168,7 +182,6 @@ class AdminProductControllerTest {
             lower-case currency   | {"chargeType": "MONTHLY", "amount": 1, "currency": "inr", "validFrom": "2027-01-01T00:00:00Z"} | currency
             missing currency      | {"chargeType": "MONTHLY", "amount": 1, "validFrom": "2027-01-01T00:00:00Z"}                    | currency
             zero installments     | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "installments": 0, "validFrom": "2027-01-01T00:00:00Z"} | installments
-            missing validFrom     | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR"}                                     | validFrom
             validFrom no offset   | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00"} | validFrom
             validTo not a date    | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00Z", "validTo": "soon"} | validTo
             validFrom nanoseconds | {"chargeType": "MONTHLY", "amount": 1, "currency": "INR", "validFrom": "2027-01-01T00:00:00.0000004Z"} | validFrom

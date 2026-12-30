@@ -14,6 +14,7 @@ import jakarta.validation.constraints.Positive;
 /**
  * Body of {@code POST /admin/products/{productId}/prices}. Field formats are checked here (400);
  * rules across fields or against stored data are checked by {@link AdminProductService} (422, 409).
+ * {@code validFrom} is optional: when it is omitted the version starts now.
  */
 public record AddPriceRequest(
         @NotNull ChargeType chargeType,
@@ -21,6 +22,6 @@ public record AddPriceRequest(
         @NotNull @Pattern(regexp = "[A-Z]{3}", message = "must be a three-letter upper-case ISO 4217 code")
         String currency,
         @Positive Integer installments,
-        @NotNull @WholeMicroseconds Instant validFrom,
+        @WholeMicroseconds Instant validFrom,
         @WholeMicroseconds Instant validTo) {
 }
