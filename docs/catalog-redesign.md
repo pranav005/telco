@@ -691,7 +691,11 @@ between the checks and the writes.
    - `400`: malformed JSON, unknown `schemaVersion`, `packageId` in the body different from the
      path, missing or invalid fields.
    - `422`: references and rules: an item refers to an unknown product; a product or bundle
-     appears twice; a price breaks the price rules (section 9).
+     appears twice; a price entry that will be inserted (a price of a product the definition
+     creates) breaks the price rules in section 9, with the same rule codes as the price API
+     (for example `VALID_FROM_IN_PAST` for a past `validFrom`). Entries for an existing product
+     are not checked against section 9; they are only matched against its stored versions
+     (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
      the same ID already exists but differs (different name, type or attributes); a price entry
      for an existing product matches none of its stored versions under the matching rules in
@@ -713,16 +717,20 @@ between the checks and the writes.
      `bundleId` is reported as `409`, never `500`. So is a deadlock (`40P01`) or serialization
      failure (`40001`), with a message to retry.
    - Prices: a definition sets prices only for products it creates; their entries are inserted
-     as price versions (section 9's rules apply, and an entry without `validFrom` starts now).
+     as price versions (section 9's rules apply to these entries only, and an entry without
+     `validFrom` starts now).
      For a product that already exists, every price entry must already exist as a stored
      version: an entry **with** `validFrom` matches a stored version with the same `validFrom`,
      charge type, amount, currency and installments, and `validTo` is compared only when the
      entry gives one (so a stored version that a later version or `POST .../prices` closed still
      matches an entry that omits `validTo`); an entry **without** `validFrom` must match the
      product's current price (amount, currency, charge type and installments). Anything else is
-     the `409` in step 1. Price changes to existing products go
-     only through `POST /admin/products/{productId}/prices`. That is what makes re-applying a
-     definition idempotent.
+     the `409` in step 1. These entries are never re-validated against the current time, so
+     re-applying an unchanged definition, or applying the output of
+     `GET /admin/package-definitions/{packageId}`, stays `UNCHANGED` even when its dated versions
+     lie in the past. Price changes to existing products go only through
+     `POST /admin/products/{productId}/prices`. That is what makes re-applying a definition
+     idempotent.
 3. **Never activates.** Publishing stays a separate `activate`.
 4. **Responds `200` with a report**: `outcome` (`CREATED`, `REPLACED` or `UNCHANGED`), what was or
    would be created, reused and replaced, and `warnings`: the publish rules S1-S10 that `activate`
@@ -796,8 +804,11 @@ UNIQUE (import_run_id, package_id)
 - `POST /admin/imports` (multipart `.xlsx`, `?dryRun=true` optional): builds one definition per
   package as above and applies them all through the core **in one transaction for the whole
   workbook**: one bad package means nothing is written. That transaction locks every package it
-  touches, in a fixed order (by `package_id`), and inserts new products and bundles in
-  business-ID order, under the same rules as a single definition. A product created by an
+  touches, in a fixed order (by `package_id`), then inserts all of the workbook's new products
+  and bundles, across every package in it, in business-ID order, and only then applies each
+  package's tree in `package_id` order, so the insert order is consistent across the whole
+  workbook. Otherwise the same rules as a single definition apply, including the `409` retry
+  for a deadlock or serialization failure. A product created by an
   earlier package in the same workbook counts as existing for later packages, under the same
   matching rules. Errors are reported with sheet, row and column. Limits: 5 MB per file,
   10,000 rows per sheet.
