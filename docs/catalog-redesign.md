@@ -583,7 +583,8 @@ review on its own.
 4. **Package definitions** (section 15): `PUT` and `GET /admin/package-definitions/{packageId}`,
    dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` and
    `import_run_package` audit tables (`V5__import_runs.sql`). Tests: a definition creates the
-   iPhone package; re-applying it changes nothing; every error kind is reported with its JSON
+   iPhone package; re-applying it changes nothing and reports `UNCHANGED`, also after a later
+   version or `POST .../prices` closed one of its dated prices; every error kind is reported with its JSON
    path and nothing is written; ACTIVE and RETIRED packages are refused; a price entry that
    differs from an existing product's stored prices is a `409`; activate's rules come back as
    warnings.
@@ -683,16 +684,18 @@ exactly once.
 Validation and apply run in **one transaction**, which first locks the package row
 (`SELECT ... FOR UPDATE` on an existing package; for a new package, inserting its row takes the
 lock). `activate` and `retire` (step 5) take the same lock, so a package can't become `ACTIVE`
-between the checks and the writes. Nothing is committed unless every check passes.
+between the checks and the writes.
 
-1. **Validate everything** before any catalog row changes:
+1. **Validate everything.** Nothing is committed unless the whole definition is valid: a new
+   package's row may be inserted first to take the lock, and it is rolled back on any error.
    - `400`: malformed JSON, unknown `schemaVersion`, `packageId` in the body different from the
      path, missing or invalid fields.
    - `422`: references and rules: an item refers to an unknown product; a product or bundle
      appears twice; a price breaks the price rules (section 9).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
      the same ID already exists but differs (different name, type or attributes); a price entry
-     for an existing product is not one of its stored versions (`PRICE_CHANGE_ON_EXISTING_PRODUCT`).
+     for an existing product matches none of its stored versions under the matching rules in
+     step 2 (`PRICE_CHANGE_ON_EXISTING_PRODUCT`).
    - Every error is listed at once, each with its JSON path (for example
      `bundles[1].items[0].productId`).
    - Status: `400` takes precedence over both others, because nothing else can be checked
@@ -704,14 +707,20 @@ between the checks and the writes. Nothing is committed unless every check passe
      shared catalog items and are never deleted).
    - Products and bundles: an existing identical one is **reused**; a missing one is **created**.
      Definitions never modify an existing one (section 14).
+   - New products and bundles are inserted in business-ID order, so concurrent applies that
+     create the same ones take their locks in the same order.
    - A unique-key violation from a concurrent create of the same `packageId`, `productId` or
-     `bundleId` is reported as `409`, never `500`.
+     `bundleId` is reported as `409`, never `500`. So is a deadlock (`40P01`) or serialization
+     failure (`40001`), with a message to retry.
    - Prices: a definition sets prices only for products it creates; their entries are inserted
      as price versions (section 9's rules apply, and an entry without `validFrom` starts now).
-     For a product that already exists, every price entry must already exist exactly as a stored
-     version: an entry **with** `validFrom` must match a stored version, and an entry **without**
-     `validFrom` must match the product's current price (amount, currency, charge type and
-     installments). Anything else is the `409` in step 1. Price changes to existing products go
+     For a product that already exists, every price entry must already exist as a stored
+     version: an entry **with** `validFrom` matches a stored version with the same `validFrom`,
+     charge type, amount, currency and installments, and `validTo` is compared only when the
+     entry gives one (so a stored version that a later version or `POST .../prices` closed still
+     matches an entry that omits `validTo`); an entry **without** `validFrom` must match the
+     product's current price (amount, currency, charge type and installments). Anything else is
+     the `409` in step 1. Price changes to existing products go
      only through `POST /admin/products/{productId}/prices`. That is what makes re-applying a
      definition idempotent.
 3. **Never activates.** Publishing stays a separate `activate`.
@@ -780,12 +789,17 @@ UNIQUE (import_run_id, package_id)
   product is written once in the workbook. `attributes` and `prices` rows attach to their
   `product_id`. A `products` row that no `bundle_items` row references is an error
   (`UNREFERENCED_PRODUCT`, pointing at its sheet and row), and so are the `attributes` and
-  `prices` rows of such a product.
+  `prices` rows of such a product. An `attributes` or `prices` row whose `product_id` has no
+  `products` row in the workbook is an error (`UNKNOWN_PRODUCT`, pointing at its sheet and row);
+  an existing catalog product's prices change only through
+  `POST /admin/products/{productId}/prices`.
 - `POST /admin/imports` (multipart `.xlsx`, `?dryRun=true` optional): builds one definition per
   package as above and applies them all through the core **in one transaction for the whole
   workbook**: one bad package means nothing is written. That transaction locks every package it
-  touches, in a fixed order (by `package_id`) to avoid deadlocks, under the same rules as a
-  single definition. Errors are reported with sheet, row and column. Limits: 5 MB per file,
+  touches, in a fixed order (by `package_id`), and inserts new products and bundles in
+  business-ID order, under the same rules as a single definition. A product created by an
+  earlier package in the same workbook counts as existing for later packages, under the same
+  matching rules. Errors are reported with sheet, row and column. Limits: 5 MB per file,
   10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
   package, so export and re-import round-trip.
