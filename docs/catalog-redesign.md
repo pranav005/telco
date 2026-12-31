@@ -584,7 +584,8 @@ review on its own.
    dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` and
    `import_run_package` audit tables (`V5__import_runs.sql`). Tests: a definition creates the
    iPhone package; re-applying it changes nothing and reports `UNCHANGED`, also after a later
-   version or `POST .../prices` closed one of its dated prices; every error kind is reported with its JSON
+   version or `POST .../prices` closed one of its regular prices and during or after one of its
+   sales; an exported definition re-applies as `UNCHANGED`; every error kind is reported with its JSON
    path and nothing is written; ACTIVE and RETIRED packages are refused; a price entry that
    differs from an existing product's stored prices is a `409`; activate's rules come back as
    warnings.
@@ -594,7 +595,7 @@ review on its own.
    `export.xlsx`. Tests: a workbook loads the iPhone package (same result as its JSON
    definition); a number-typed cell and a header error are rejected with their sheet, row and
    column; a workbook with one bad package writes nothing; export, then import, gives an
-   identical package.
+   identical package (regular prices and sales included).
 7. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, active
    filtering, current prices.
 8. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
@@ -694,12 +695,14 @@ between the checks and the writes.
      appears twice; a price entry that will be inserted (a price of a product the definition
      creates) fails a check of `POST /admin/products/{productId}/prices`: section 8's PAYMENT
      products only (`NOT_PAYMENT_PRODUCT`) or a section 9 rule, with the same rule codes as the
-     price API (for example `VALID_FROM_IN_PAST` for a past `validFrom`); two price entries of
-     one new product overlap in a way the price API's auto-close cannot resolve
-     (`PRICE_OVERLAP`, for example two bounded entries whose ranges cross, or an entry that
-     starts inside a bounded earlier one). Validation simulates the exact insert sequence of
-     step 2, so these are all found during validation, never as a database error at insert
-     time, and a dry run reports the same result. Entries for an existing
+     price API (for example `VALID_FROM_IN_PAST` for a past `validFrom`); two regular entries
+     of one new product start at the same `validFrom`, so auto-close can't order them
+     (`PRICE_OVERLAP`); two sale entries of one new product overlap (`SALE_OVERLAP`); a product
+     has more than one regular entry without `validFrom`, or one combined with dated regular
+     entries (`MIXED_REGULAR_ENTRIES`). Price kinds and the insert order are in step 2.
+     Validation simulates the exact insert sequence of step 2, so these are all found during
+     validation, never as a database error at insert time, and a dry run reports the same
+     result. Entries for an existing
      product are not checked this way; they are only matched against its stored versions
      (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
@@ -722,20 +725,30 @@ between the checks and the writes.
    - A unique-key violation from a concurrent create of the same `packageId`, `productId` or
      `bundleId` is reported as `409`, never `500`. So is a deadlock (`40P01`) or serialization
      failure (`40001`), with a message to retry.
-   - Prices: a definition sets prices only for products it creates; their entries are inserted
-     as price versions the way `POST /admin/products/{productId}/prices` applies them: in
-     `validFrom` order (an entry without `validFrom` starts now and comes first), each one
-     closing the open-ended price before it at its `validFrom` (section 9). Only these entries
-     get the price API's checks from step 1. Example: `[7000, from now, open-ended]` and
-     `[6300, from 2027-02-01 to 2027-02-10]` are accepted, and the 7000 is stored closed at
-     2027-02-01.
+   - Price kinds, as in section 9 (price kinds): an entry **with** `validTo` is a **sale**, an
+     entry **without** `validTo` is a **regular** price. An entry without `validFrom` is the
+     regular price, starting at apply time; a sale always has both dates. A product has at most
+     one regular entry without `validFrom`, and only if it has no dated regular entries
+     (`MIXED_REGULAR_ENTRIES` in step 1); any number of sales may go with it.
+   - Prices: a definition sets prices only for products it creates, and only these entries get
+     the price API's checks from step 1. They are inserted as price versions the way
+     `POST /admin/products/{productId}/prices` applies them: regular entries in `validFrom`
+     order (the undated one first), each one closing the open-ended regular price before it at
+     its `validFrom`; sales as they are. Sales may overlap regular prices, never each other,
+     and never close or change a regular price: the price in effect is the sale covering that
+     instant, else the regular price, so the regular price applies again when a sale ends.
+     Example: `[7000, no dates]` and `[6300, from 2027-02-01 to 2027-02-10]` store a regular
+     7000 from apply time, open-ended, and a sale of 6300 from Feb 1 to Feb 10; the price in
+     effect is 7000, then 6300 from Feb 1, then 7000 again from Feb 10, with no third entry.
      For a product that already exists, every price entry must already exist as a stored
-     version: an entry **with** `validFrom` matches a stored version with the same `validFrom`,
-     charge type, amount, currency and installments, and `validTo` is compared only when the
-     entry gives one (so a stored version that a later version or `POST .../prices` closed still
-     matches an entry that omits `validTo`); an entry **without** `validFrom` must match the
-     product's current price (amount, currency, charge type and installments). Anything else is
-     the `409` in step 1. These entries are never re-validated against the current time, so
+     version of the same kind: a dated regular entry matches a regular version with the same
+     `validFrom`, charge type, amount, currency and installments (`valid_to` is not compared,
+     because auto-close or a later `POST .../prices` sets it); a sale entry matches a sale
+     with the same `validFrom`, `validTo`, charge type, amount, currency and installments; an
+     entry **without** `validFrom` matches the regular version in effect at apply time,
+     ignoring any running sale (charge type, amount, currency and installments), so
+     re-applying the example during or after the sale stays `UNCHANGED`. Anything else is the
+     `409` in step 1. These entries are never re-validated against the current time, so
      re-applying an unchanged definition, or applying the output of
      `GET /admin/package-definitions/{packageId}`, stays `UNCHANGED` even when its dated versions
      lie in the past. Price changes to existing products go only through
@@ -745,11 +758,14 @@ between the checks and the writes.
 4. **Responds `200` with a report**: `outcome` (`CREATED`, `REPLACED` or `UNCHANGED`), what was or
    would be created, reused and replaced, and `warnings`: the publish rules S1-S10 that `activate`
    would currently reject, so an admin sees early what's missing without being blocked while the
-   package is still a draft.
+   package is still a draft. It also warns `NO_REGULAR_PRICE_AFTER_SALE`, the same code as the
+   price API, when a new product's sale ends at an instant with no regular entry in effect.
 5. **`?dryRun=true`** runs steps 1 and 4 only and writes nothing.
 
 `GET /admin/package-definitions/{packageId}` returns any package as a definition, so a package can
-be exported, edited and re-applied.
+be exported, edited and re-applied. It writes every stored price version as a dated entry:
+sales keep their `validTo`, regular prices are written without one. So an exported definition
+never trips `MIXED_REGULAR_ENTRIES` and re-applies as `UNCHANGED`.
 
 ### Audit: `import_run` and `import_run_package`
 
@@ -820,11 +836,13 @@ UNIQUE (import_run_id, package_id)
   workbook. Otherwise the same rules as a single definition apply, including the `409` retry
   for a deadlock or serialization failure. A product created by an
   earlier package in the same workbook counts as existing for later packages, under the same
-  matching rules. Errors are reported with sheet, row and column; a new product's `prices` rows
-  are applied in `valid_from` order with the same auto-close as a definition, and the price
-  checks of step 1 (including `PRICE_OVERLAP`) point at the `prices` sheet and row. Limits: 5 MB per file,
+  matching rules. Errors are reported with sheet, row and column. A `prices` row with
+  `valid_to` is a sale and one without is a regular price, applied and matched exactly as in a
+  definition; the price checks of step 1 (including `PRICE_OVERLAP`, `SALE_OVERLAP` and
+  `MIXED_REGULAR_ENTRIES`) point at the `prices` sheet and row. Limits: 5 MB per file,
   10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
-  package, so export and re-import round-trip.
+  package, prices written as in `GET /admin/package-definitions/{packageId}`, so export and
+  re-import round-trip.
 - Uses Apache POI (a new dependency of catalog-service, needed for `.xlsx`).
 
