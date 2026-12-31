@@ -125,6 +125,21 @@ class AdminProductControllerTest {
         verifyNoInteractions(service);
     }
 
+    /** Unknown fields are reported only for a body that can be read; otherwise the read error is reported. */
+    @Test
+    void aProductThatCannotBeReadReportsTheReadErrorNotTheUnknownFieldsReadBeforeIt() throws Exception {
+        postJson("/admin/products", """
+                {"productId": "PO_X", "name": "n", "attributes": [{"name": "RAM", "value": "8 GB", "unit": "GB"}],
+                 "productType": "HARDWARE", "colour": "Blue"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("INVALID_FIELD"))
+                .andExpect(jsonPath("$.violations[0].field").value("productType"));
+
+        verifyNoInteractions(service);
+    }
+
     @Test
     void everyInvalidFieldIsListed() throws Exception {
         postJson("/admin/products", """

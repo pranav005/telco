@@ -31,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Unknown fields are found by reading the body once with a copy of the application's mapper that
  * records them, before the normal read; they are reported on their own, before any other field
- * check. A body that cannot be read at all is left to the normal read and its 400.
+ * check. A body that cannot be read is left to the normal read and its 400, even when unknown
+ * fields were seen before the failure.
  */
 @ControllerAdvice(basePackageClasses = AdminExceptionHandler.class)
 public class RejectUnknownFieldsAdvice extends RequestBodyAdviceAdapter {
@@ -68,6 +69,7 @@ public class RejectUnknownFieldsAdvice extends RequestBodyAdviceAdapter {
                     .readValue(body);
         } catch (JacksonException unreadable) {
             // The normal read reports it.
+            unknown.clear();
         }
         if (!unknown.isEmpty()) {
             throw AdminApiException.badRequest(unknown.stream()
