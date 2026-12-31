@@ -2,7 +2,7 @@ package com.catalog_service.demo.catalog.model;
 
 /**
  * Kind of catalog product (a package component). Matches chk_product_type. Named apart from the
- * old {@code com.catalog_service.demo.models.ProductType}, which stays until step 8.
+ * old {@code com.catalog_service.demo.models.ProductType}, which stays until step 9.
  */
 public enum CatalogProductType {
     SPECIFICATION,

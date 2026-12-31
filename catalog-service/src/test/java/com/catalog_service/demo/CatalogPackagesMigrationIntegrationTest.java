@@ -335,6 +335,57 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
+    void aProductPlacementIsOptionalUnlessItsSelectionIsGiven() {
+        String pkg = insertPackage("PKG_IPHONE_17_BLUE");
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        String po24 = insertProduct("PO_24_IPHONE_17", "PAYMENT");
+        String po36 = insertProduct("PO_36_IPHONE_17", "PAYMENT");
+        insertBundleProduct(pkg, payment, po12, 1);
+        jdbc.update("""
+                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, 2, 'DEFAULT'), (?, ?, ?, 3, 'MANDATORY')
+                """, pkg, payment, po24, pkg, payment, po36);
+
+        assertThat(jdbc.queryForList(
+                "SELECT selection FROM bundle_product WHERE package_id = ? ORDER BY display_order", String.class, pkg))
+                .containsExactly("OPTIONAL", "DEFAULT", "MANDATORY");
+    }
+
+    @Test
+    void rejectsAnUnknownProductSelection() {
+        String pkg = insertPackage("PKG_IPHONE_17_BLUE");
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> jdbc.update("""
+                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, 1, 'PRESELECTED')
+                """, pkg, payment, po12), CHECK_VIOLATION, "chk_bundle_product_selection");
+    }
+
+    @Test
+    void rejectsAProductPlacementWithoutASelection() {
+        String pkg = insertPackage("PKG_IPHONE_17_BLUE");
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, 1, NULL)
+                """, pkg, payment, po12))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .isInstanceOfSatisfying(PSQLException.class, e -> {
+                    assertThat(e.getSQLState()).isEqualTo(NOT_NULL_VIOLATION);
+                    assertThat(e.getServerErrorMessage().getColumn()).isEqualTo("selection");
+                });
+    }
+
+    @Test
     void rejectsInstallmentsOnAOneTimePrice() {
         String otc = insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
 

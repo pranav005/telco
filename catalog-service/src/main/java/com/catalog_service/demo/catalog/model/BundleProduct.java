@@ -2,13 +2,18 @@ package com.catalog_service.demo.catalog.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
-/** Places a product in one bundle of a package. Table {@code bundle_product}. */
+/**
+ * Places a product in one bundle of a package, with how it is offered there ({@link ProductSelection}).
+ * Table {@code bundle_product}.
+ */
 @Entity
 @Table(name = "bundle_product",
         uniqueConstraints = @UniqueConstraint(name = "uq_bundle_product",
@@ -32,14 +37,25 @@ public class BundleProduct {
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "selection", nullable = false, length = 16)
+    private ProductSelection selection;
+
     protected BundleProduct() {
     }
 
+    /** An {@link ProductSelection#OPTIONAL} placement, the column's default. */
     public BundleProduct(String packageId, String bundleId, String productId, int displayOrder) {
+        this(packageId, bundleId, productId, displayOrder, ProductSelection.OPTIONAL);
+    }
+
+    public BundleProduct(String packageId, String bundleId, String productId, int displayOrder,
+            ProductSelection selection) {
         this.packageId = packageId;
         this.bundleId = bundleId;
         this.productId = productId;
         this.displayOrder = displayOrder;
+        this.selection = selection;
     }
 
     public Long getId() {
@@ -60,5 +76,9 @@ public class BundleProduct {
 
     public int getDisplayOrder() {
         return displayOrder;
+    }
+
+    public ProductSelection getSelection() {
+        return selection;
     }
 }
