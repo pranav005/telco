@@ -12,6 +12,7 @@ import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -26,7 +27,7 @@ import tools.jackson.databind.exc.MismatchedInputException;
 public class AdminExceptionHandler {
 
     static final String BAD_REQUEST = "BAD_REQUEST";
-    static final String INVALID_FIELD = "INVALID_FIELD";
+    public static final String INVALID_FIELD = "INVALID_FIELD";
 
     @ExceptionHandler(AdminApiException.class)
     public ResponseEntity<ApiError> handleAdminApi(AdminApiException exception) {
@@ -45,6 +46,12 @@ public class AdminExceptionHandler {
         return badRequest(violations);
     }
 
+    /** A query parameter of the wrong type, for example {@code ?dryRun=maybe}. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleParameterType(MethodArgumentTypeMismatchException exception) {
+        return badRequest(List.of(new Violation(INVALID_FIELD, exception.getName(), "has the wrong type or format")));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException exception) {
         MismatchedInputException mismatch = find(exception, MismatchedInputException.class);
@@ -60,6 +67,9 @@ public class AdminExceptionHandler {
     }
 
     private static String describe(MismatchedInputException mismatch) {
+        if (mismatch instanceof InvalidValueException) {
+            return mismatch.getOriginalMessage();
+        }
         Class<?> target = mismatch.getTargetType();
         if (target != null && target.isEnum()) {
             return "must be one of " + Arrays.toString(target.getEnumConstants());

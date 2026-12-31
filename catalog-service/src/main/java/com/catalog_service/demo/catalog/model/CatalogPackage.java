@@ -59,6 +59,14 @@ public class CatalogPackage {
         this.status = PackageStatus.DRAFT;
     }
 
+    /** Replaces the name of a DRAFT package, when a package definition gives it a new one. */
+    public void rename(String name) {
+        if (status != PackageStatus.DRAFT) {
+            throw new IllegalStateException("Package " + packageId + " is " + status + "; only a DRAFT can change");
+        }
+        this.name = name;
+    }
+
     public Long getId() {
         return id;
     }
