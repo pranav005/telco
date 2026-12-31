@@ -16,17 +16,20 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 /**
  * Renders every error of the catalog admin API as an {@link ApiError}. 400 is a request that does
  * not fit the API's field contract (unreadable JSON, a missing field, a wrong type or an unknown
- * enum value, a value outside its field's range or format); every field error is listed.
+ * enum value, a value outside its field's range or format, a field the request doesn't have);
+ * every field error is listed.
  */
 @RestControllerAdvice(basePackageClasses = AdminExceptionHandler.class)
 public class AdminExceptionHandler {
 
     static final String BAD_REQUEST = "BAD_REQUEST";
     static final String INVALID_FIELD = "INVALID_FIELD";
+    static final String UNKNOWN_FIELD = "UNKNOWN_FIELD";
 
     @ExceptionHandler(AdminApiException.class)
     public ResponseEntity<ApiError> handleAdminApi(AdminApiException exception) {
@@ -47,6 +50,10 @@ public class AdminExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException exception) {
+        UnrecognizedPropertyException unknown = find(exception, UnrecognizedPropertyException.class);
+        if (unknown != null) {
+            return badRequest(List.of(new Violation(UNKNOWN_FIELD, path(unknown), "is not a field of this request")));
+        }
         MismatchedInputException mismatch = find(exception, MismatchedInputException.class);
         if (mismatch != null && !mismatch.getPath().isEmpty()) {
             return badRequest(List.of(new Violation(INVALID_FIELD, path(mismatch), describe(mismatch))));

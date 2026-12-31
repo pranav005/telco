@@ -116,6 +116,35 @@ class AdminProductControllerTest {
         verifyNoInteractions(service);
     }
 
+    /** A client sending the kind it means must learn that the API infers it, not have it silently dropped. */
+    @Test
+    void aPriceWithAKindFieldIsRejectedWith400UnknownField() throws Exception {
+        postJson("/admin/products/PO_12_IPHONE_17/prices", """
+                {"kind": "REGULAR", "chargeType": "MONTHLY", "amount": 7000.00, "currency": "INR",
+                 "installments": 12, "validFrom": "2027-01-01T00:00:00Z"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("UNKNOWN_FIELD"))
+                .andExpect(jsonPath("$.violations[0].field").value("kind"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void anUnknownNestedFieldIsRejectedWith400NamingItsPath() throws Exception {
+        postJson("/admin/products", """
+                {"productId": "PO_X", "name": "n", "productType": "PAYMENT",
+                 "attributes": [{"name": "RAM", "value": "8 GB", "unit": "GB"}]}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations[0].rule").value("UNKNOWN_FIELD"))
+                .andExpect(jsonPath("$.violations[0].field").value("attributes[0].unit"));
+
+        verifyNoInteractions(service);
+    }
+
     @Test
     void conflictFromTheServiceIsReturnedAs409() throws Exception {
         when(service.createProduct(any())).thenThrow(AdminApiException.conflict("Product PO_X already exists",
