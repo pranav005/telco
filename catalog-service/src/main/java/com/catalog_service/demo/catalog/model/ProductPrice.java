@@ -20,6 +20,10 @@ import jakarta.persistence.Table;
 /**
  * A versioned charge for a product, valid from {@code validFrom} until {@code validTo} (null =
  * open-ended). Table {@code product_price}. The numeric id is internal and never exposed.
+ * Prices are inserted, never updated (docs/catalog-redesign.md, section 9): the only change to a
+ * stored version is closing an open-ended REGULAR one ({@link #closeAt(Instant)}), so every other
+ * column is mapped {@code updatable = false}. A {@link PriceKind#SALE} always has a
+ * {@code validTo} (chk_product_price_sale_has_end).
  */
 @Entity
 @Table(name = "product_price")
@@ -30,31 +34,35 @@ public class ProductPrice {
     @Column(name = "id")
     private Long id;
 
-    @Column(name = "product_id", nullable = false, length = 64)
+    @Column(name = "product_id", nullable = false, length = 64, updatable = false)
     private String productId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "charge_type", nullable = false, length = 16)
+    @Column(name = "price_kind", nullable = false, length = 16, updatable = false)
+    private PriceKind kind;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "charge_type", nullable = false, length = 16, updatable = false)
     private ChargeType chargeType;
 
-    @Column(name = "amount", nullable = false, precision = 12, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 12, scale = 2, updatable = false)
     private BigDecimal amount;
 
     @JdbcTypeCode(SqlTypes.CHAR)
-    @Column(name = "currency", nullable = false, length = 3)
+    @Column(name = "currency", nullable = false, length = 3, updatable = false)
     private String currency;
 
     /** Null means no fixed term. */
-    @Column(name = "installments")
+    @Column(name = "installments", updatable = false)
     private Integer installments;
 
-    @Column(name = "valid_from", nullable = false)
+    @Column(name = "valid_from", nullable = false, updatable = false)
     private Instant validFrom;
 
     @Column(name = "valid_to")
     private Instant validTo;
 
-    @Column(name = "created_by", nullable = false)
+    @Column(name = "created_by", nullable = false, updatable = false)
     private String createdBy;
 
     @CreationTimestamp(source = SourceType.DB)
@@ -64,9 +72,10 @@ public class ProductPrice {
     protected ProductPrice() {
     }
 
-    public ProductPrice(String productId, ChargeType chargeType, BigDecimal amount, String currency,
-            Integer installments, Instant validFrom, Instant validTo, String createdBy) {
+    public ProductPrice(String productId, PriceKind kind, ChargeType chargeType, BigDecimal amount,
+            String currency, Integer installments, Instant validFrom, Instant validTo, String createdBy) {
         this.productId = productId;
+        this.kind = kind;
         this.chargeType = chargeType;
         this.amount = amount;
         this.currency = currency;
@@ -76,12 +85,32 @@ public class ProductPrice {
         this.createdBy = createdBy;
     }
 
+    /**
+     * Ends this open-ended version at {@code end}, where its successor starts.
+     *
+     * @throws IllegalStateException if this version is already closed or {@code end} is not after
+     *         {@code validFrom} (chk_product_price_validity)
+     */
+    public void closeAt(Instant end) {
+        if (validTo != null) {
+            throw new IllegalStateException("Price version of " + productId + " is already closed at " + validTo);
+        }
+        if (!end.isAfter(validFrom)) {
+            throw new IllegalStateException("A price version must end after it starts: " + validFrom + " to " + end);
+        }
+        this.validTo = end;
+    }
+
     public Long getId() {
         return id;
     }
 
     public String getProductId() {
         return productId;
+    }
+
+    public PriceKind getKind() {
+        return kind;
     }
 
     public ChargeType getChargeType() {
