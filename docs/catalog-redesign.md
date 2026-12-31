@@ -510,10 +510,12 @@ POST /orders
 { "customerId": "...",
   "packageId": "PKG_IPHONE_17_BLUE",
   "selections": [
+    { "productId": "SPEC_IPHONE_17_BLUE" },
     { "productId": "PO_12_IPHONE_17", "expectedAmount": 7000.00 } ] }
 ```
 
-No bundle IDs are needed: a product sits in exactly one bundle per package, so its place in the
+The client sends every product of the order, `MANDATORY` products and the `DEFAULT` products the
+customer kept included; catalog never adds products itself. No bundle IDs are needed: a product sits in exactly one bundle per package, so its place in the
 tree is known from `productId` alone.
 
 ### `POST /packages/{packageId}/selections/validate`
@@ -549,6 +551,7 @@ Request:
 
 ```json
 { "selections": [
+    { "productId": "SPEC_IPHONE_17_BLUE" },
     { "productId": "PO_12_IPHONE_17", "expectedAmount": 7000.00 },
     { "productId": "PO_INS_MONTHLY_IP17", "expectedAmount": 299.00 } ] }
 ```
@@ -558,6 +561,9 @@ Request:
 ```json
 { "packageId": "PKG_IPHONE_17_BLUE",
   "items": [
+    { "productId": "SPEC_IPHONE_17_BLUE", "bundleId": "BND_IPHONE_17_BLUE_SPEC",
+      "productType": "SPECIFICATION", "chargeType": null, "amount": null,
+      "currency": null, "installments": null },
     { "productId": "PO_12_IPHONE_17", "bundleId": "BND_PAYMENT_OPTIONS",
       "productType": "PAYMENT", "chargeType": "MONTHLY", "amount": 7000.00,
       "currency": "INR", "installments": 12 },
@@ -565,6 +571,9 @@ Request:
       "productType": "PAYMENT", "chargeType": "MONTHLY", "amount": 299.00,
       "currency": "INR", "installments": null } ] }
 ```
+
+Only PAYMENT products have prices: an item for any other product has null price fields
+(`chargeType`, `amount`, `currency`, `installments`), and its `expectedAmount` must be omitted.
 
 `404`: the package is unknown, a `DRAFT`, or `RETIRED` without `includeRetired=true`.
 
