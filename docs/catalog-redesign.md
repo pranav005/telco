@@ -573,7 +573,8 @@ Request:
 ```
 
 Only PAYMENT products have prices: an item for any other product has null price fields
-(`chargeType`, `amount`, `currency`, `installments`), and its `expectedAmount` must be omitted.
+(`chargeType`, `amount`, `currency`, `installments`), and its `expectedAmount` must be omitted: a
+selection with an `expectedAmount` for a non-PAYMENT product is malformed (`400`).
 
 `404`: the package is unknown, a `DRAFT`, or `RETIRED` without `includeRetired=true`.
 
@@ -675,7 +676,8 @@ review on its own.
    no-`expectedAmount`, and `includeRetired` cases (a RETIRED package is `404` by default and
    validated with `includeRetired=true`; a DRAFT package is `404` either way; structure-only
    re-check of a retired package ignores price changes and returns no price fields;
-   `includeRetired=true` with an `expectedAmount` is `400`).
+   `includeRetired=true` with an `expectedAmount` is `400`; an `expectedAmount` on a non-PAYMENT
+   product is `400`).
 9. **Remove the old model**: `V6__drop_products.sql`, the old entity, endpoints, DTOs and tests.
 
 Then: order-service (new request, calling the validate endpoint, the snapshot), designed
