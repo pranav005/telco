@@ -722,7 +722,7 @@ exactly once.
       "items": [ { "productId": "SPEC_IPHONE_17_BLUE", "selection": "MANDATORY" } ] },
     { "bundleId": "BND_PAYMENT_OPTIONS", "name": "Payment options", "type": "PAYMENT",
       "required": true, "minSelect": 1, "maxSelect": 1,
-      "items": [ { "productId": "PO_12_IPHONE_17" } ] } ] }
+      "items": [ { "productId": "PO_12_IPHONE_17", "selection": "DEFAULT" } ] } ] }
 ```
 
 - `bundles` are the package's top-level bundles. A bundle's `items` hold products

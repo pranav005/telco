@@ -104,7 +104,7 @@ class PackageDefinitionsIntegrationTest {
                   "items": [ { "productId": "SPEC_IPHONE_17_BLUE", "selection": "MANDATORY" } ] },
                 { "bundleId": "BND_PAYMENT_OPTIONS", "name": "Payment options", "type": "PAYMENT",
                   "required": true, "minSelect": 1, "maxSelect": 1,
-                  "items": [ { "productId": "PO_12_IPHONE_17" } ] } ] }
+                  "items": [ { "productId": "PO_12_IPHONE_17", "selection": "DEFAULT" } ] } ] }
             """;
 
     /**
@@ -219,10 +219,7 @@ class PackageDefinitionsIntegrationTest {
                 .andExpect(jsonPath("$.reused.bundles", hasSize(0)))
                 .andExpect(jsonPath("$.replaced.name").value(false))
                 .andExpect(jsonPath("$.replaced.tree").value(false))
-                // Its only plan is OPTIONAL, so the required 1:1 payment options pre-select nothing.
-                .andExpect(jsonPath("$.warnings", hasSize(1)))
-                .andExpect(jsonPath("$.warnings[0].rule").value("S4"))
-                .andExpect(jsonPath("$.warnings[0].field").value("bundles[1]"));
+                .andExpect(jsonPath("$.warnings", hasSize(0)));
 
         assertThat(jdbc.queryForMap("SELECT name, status, activated_at FROM package WHERE package_id = ?", IPHONE))
                 .containsEntry("name", "iPhone 17 Blue").containsEntry("status", "DRAFT")
@@ -235,7 +232,7 @@ class PackageDefinitionsIntegrationTest {
                 "BND_PAYMENT_OPTIONS parent=null required=true min=1 max=1 order=2");
         assertThat(bundleProductRows(IPHONE)).containsExactly(
                 "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1 MANDATORY",
-                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1 OPTIONAL");
+                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1 DEFAULT");
         assertThat(jdbc.queryForList(
                 "SELECT product_id || ':' || name || ':' || product_type || ':' || is_active FROM product ORDER BY product_id",
                 String.class)).containsExactly("PO_12_IPHONE_17:12 monthly payments:PAYMENT:true",
@@ -641,8 +638,10 @@ class PackageDefinitionsIntegrationTest {
 
     @Test
     void warningsListThePublishRulesActivateWouldRejectAndTheDraftIsStillCreated() throws Exception {
-        String incomplete = edit(SECTION_15_EXAMPLE, root ->
-                product(root, 1).remove("prices"));   // an unpriced PAYMENT product: S6
+        String incomplete = edit(SECTION_15_EXAMPLE, root -> {
+            product(root, 1).remove("prices");   // an unpriced PAYMENT product: S6
+            item(root, 1, 0).remove("selection");   // the required 1:1 payment options pre-select nothing: S4
+        });
 
         apply(IPHONE, incomplete)
                 .andExpect(status().isOk())
@@ -703,7 +702,8 @@ class PackageDefinitionsIntegrationTest {
 
     @Test
     void anOmittedSelectionIsOptionalAndHashesLikeAnExplicitOne() throws Exception {
-        apply(IPHONE, SECTION_15_EXAMPLE).andExpect(status().isOk());
+        apply(IPHONE, edit(SECTION_15_EXAMPLE, root -> item(root, 1, 0).remove("selection")))
+                .andExpect(status().isOk());
 
         apply(IPHONE, edit(SECTION_15_EXAMPLE, root -> item(root, 1, 0).put("selection", "OPTIONAL")))
                 .andExpect(status().isOk())

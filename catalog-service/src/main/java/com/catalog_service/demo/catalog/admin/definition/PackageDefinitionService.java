@@ -6,11 +6,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -255,7 +253,7 @@ public class PackageDefinitionService {
         List<BundleDefinition> topLevel = bundleRows.stream()
                 .filter(row -> row.getParentBundleId() == null)
                 .sorted(Comparator.comparingInt(PackageBundle::getDisplayOrder))
-                .map(row -> exportBundle(row, bundleById, itemsOf, new HashSet<>()))
+                .map(row -> exportBundle(row, bundleById, itemsOf))
                 .toList();
 
         Map<String, Map<String, String>> attributesOf = new HashMap<>();
@@ -285,17 +283,15 @@ public class PackageDefinitionService {
     }
 
     private static BundleDefinition exportBundle(PackageBundle row, Map<String, CatalogBundle> bundleById,
-            Map<String, List<ExportItem>> itemsOf, Set<String> path) {
-        // Stored rows come from definitions and cannot form a cycle; the guard keeps a hand-made one finite.
-        path.add(row.getBundleId());
+            Map<String, List<ExportItem>> itemsOf) {
         List<DefinitionItem> items = new ArrayList<>();
         itemsOf.getOrDefault(row.getBundleId(), List.of()).stream()
                 .sorted(Comparator.comparingInt(ExportItem::displayOrder))
                 .forEach(item -> {
                     if (item.product() != null) {
                         items.add(new ProductItem(item.product().getProductId(), item.product().getSelection()));
-                    } else if (!path.contains(item.bundle().getBundleId())) {
-                        items.add(exportBundle(item.bundle(), bundleById, itemsOf, new HashSet<>(path)));
+                    } else {
+                        items.add(exportBundle(item.bundle(), bundleById, itemsOf));
                     }
                 });
         CatalogBundle bundle = bundleById.get(row.getBundleId());
