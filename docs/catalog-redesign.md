@@ -421,9 +421,11 @@ A minimal surface to build and publish a package. Authentication is out of scope
 |---|---|---|
 | `POST /admin/products` | Create a product with its attributes | ID unique; type valid |
 | `POST /admin/products/{productId}/prices` | Add a price version (optional `valid_from`, default now; optional `valid_to`). The kind is inferred: with `valid_to` it is a `SALE`, without it a `REGULAR` price. A regular price closes the open-ended regular price at `valid_from`; a sale changes nothing stored. The `201` response carries `kind` and a `warnings` list (always present, empty when there is nothing to report), in the same shape as error violations | PAYMENT products only; `valid_from` not in the past (`422 VALID_FROM_IN_PAST`); `422` rules are checked before overlap; no overlap within a kind (database): `409 PRICE_OVERLAP` for a regular price, `409 SALE_OVERLAP` for a sale. Warning, not an error: a sale with no regular price in effect at its `valid_to` gets `NO_REGULAR_PRICE_AFTER_SALE` (field `validTo`) |
-| `POST /admin/bundles` | Create a bundle | ID unique |
-| `POST /admin/packages` | Create a package in `DRAFT` | ID unique |
-| `PUT /admin/packages/{packageId}/structure` | Replace the package's whole tree (bundles at any depth, with rules and order, and their products) in one request | `DRAFT` only (frozen once ACTIVE); S3 by the database |
+| `PUT /admin/package-definitions/{packageId}` | Create or replace a whole `DRAFT` package from a package definition (section 15); `?dryRun=true` only validates | `DRAFT` only (frozen once ACTIVE); every error reported before anything is written |
+| `GET /admin/package-definitions/{packageId}` | Export a package (any status) as a package definition | |
+| `POST /admin/imports` | Upload an Excel workbook; each package in it becomes a definition applied through the same core; `?dryRun=true` only validates | all-or-nothing for the whole workbook; errors point at sheet, row and column |
+| `GET /admin/imports/template` | Download the empty workbook template | |
+| `GET /admin/packages/{packageId}/export.xlsx` | Export a package as a workbook in the template format | |
 | `POST /admin/packages/{packageId}/activate` | Validate and publish | S1-S10; `422` with all violations |
 | `POST /admin/packages/{packageId}/retire` | Stop selling; keep for history | `ACTIVE` only |
 
@@ -602,12 +604,22 @@ review on its own.
 1. **Migration `V4`**: the seven catalog model tables and their constraints; the old `products` table stays.
    Tests: Flyway applies on a fresh Postgres; constraint tests insert bad rows (overlapping prices, a product in two bundles of one
    package, a parent bundle in another package, `max_select < min_select`) and expect failures.
-2. **Entities and repositories** for all seven tables.
+2. **Entities and repositories** for all seven catalog model tables.
 3. **Admin: products, attributes, prices**: regular prices and sales (kind inferred from
    `valid_to`); a new regular price closes the open-ended regular price, a sale touches nothing;
    overlap per kind (`PRICE_OVERLAP`, `SALE_OVERLAP`); the `NO_REGULAR_PRICE_AFTER_SALE` warning;
    a repository lookup of the price in effect at an instant.
-4. **Admin: bundles, packages, `PUT .../structure`**, including nested bundles.
+4. **Package definitions** (section 15): `PUT` and `GET /admin/package-definitions/{packageId}`,
+   dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` and
+   `import_run_package` audit tables (`V5__import_runs.sql`). Tests: a definition creates the
+   iPhone package; re-applying it changes nothing and reports `UNCHANGED`, also after a later
+   version or `POST .../prices` closed one of its dated regular prices and during or after one
+   of its sales; an undated regular entry is a `409 PRICE_CHANGE_ON_EXISTING_PRODUCT` once a
+   different regular price is in effect (the definition is then stale against the catalog); an
+   exported definition re-applies as `UNCHANGED`; every error kind is reported with its JSON
+   path and nothing is written; ACTIVE and RETIRED packages are refused; a price entry that
+   differs from an existing product's stored prices is a `409`; activate's rules come back as
+   warnings.
 5. **Activate and retire**: rules S1-S10, one failing test per rule; `422` lists all violations.
    Both lock the package row the same way definitions do (section 15).
 6. **Excel import and export** (section 15): template download, `POST /admin/imports`,
