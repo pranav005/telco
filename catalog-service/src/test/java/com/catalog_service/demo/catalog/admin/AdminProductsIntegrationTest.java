@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -31,10 +32,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.catalog_service.demo.catalog.repository.ProductPriceRepository;
+
 /**
  * The products admin API end to end against Postgres 17 (docs/catalog-redesign.md, sections 8
  * and 9). Expectations come from the design document's worked example and from the product_price
- * constraints; stored rows are read back with plain SQL.
+ * constraints; stored rows are read back with plain SQL, and the price in effect at an instant
+ * through {@link ProductPriceRepository#findInEffect}, which has no endpoint yet.
  *
  * <p>The service's clock is replaced by {@link #CLOCK}, set to {@link #NOW} before each test. NOW
  * is before every fixed date used here, so those dates stay in the future (a price version may
@@ -45,9 +49,18 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class AdminProductsIntegrationTest {
 
+    private static final String PO_12 = "PO_12_IPHONE_17";
     private static final Instant JAN_1 = Instant.parse("2027-01-01T00:00:00Z");
+    private static final Instant JAN_15 = Instant.parse("2027-01-15T00:00:00Z");
     private static final Instant JAN_15_10H = Instant.parse("2027-01-15T10:00:00Z");
     private static final Instant JAN_20 = Instant.parse("2027-01-20T00:00:00Z");
+    private static final Instant FEB_1 = Instant.parse("2027-02-01T00:00:00Z");
+    private static final Instant FEB_5 = Instant.parse("2027-02-05T00:00:00Z");
+    private static final Instant FEB_7 = Instant.parse("2027-02-07T00:00:00Z");
+    private static final Instant FEB_10 = Instant.parse("2027-02-10T00:00:00Z");
+    private static final Instant FEB_12 = Instant.parse("2027-02-12T00:00:00Z");
+    private static final Instant MAR_1 = Instant.parse("2027-03-01T00:00:00Z");
+    private static final Instant MAR_2 = Instant.parse("2027-03-02T00:00:00Z");
     private static final Instant NOW = Instant.parse("2026-11-01T00:00:00Z");
     private static final MutableClock CLOCK = new MutableClock(NOW);
 
@@ -59,6 +72,8 @@ class AdminProductsIntegrationTest {
     private MockMvc mockMvc;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ProductPriceRepository prices;
     @TestBean
     private Clock clock;
 
@@ -208,28 +223,38 @@ class AdminProductsIntegrationTest {
         assertThat(count("product_price")).isZero();
     }
 
-    /** The table in section 9 of the design document, built through the API. */
+    /**
+     * The worked example of section 9: a sale is laid over the regular price without changing it,
+     * so the regular price is in effect again when the sale ends, with no third row.
+     */
     @Test
-    void section9SaleClosesTheOpenPriceAndTheRegularPriceResumesAfterIt() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
+    void saleLeavesTheRegularPriceUntouchedAndTheRegularPriceIsInEffectAgainAfterIt() throws Exception {
+        createPaymentProduct(PO_12);
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null)
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null)
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("REGULAR"))
                 .andExpect(jsonPath("$.validTo").isEmpty())
+                .andExpect(jsonPath("$.warnings", hasSize(0)))
                 .andExpect(jsonPath("$.id").doesNotExist());
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20)
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.productId").value("PO_12_IPHONE_17"))
+                .andExpect(jsonPath("$.kind").value("SALE"))
+                .andExpect(jsonPath("$.productId").value(PO_12))
                 .andExpect(jsonPath("$.amount").value(6300.00))
-                .andExpect(jsonPath("$.validFrom").value("2027-01-15T10:00:00Z"))
-                .andExpect(jsonPath("$.validTo").value("2027-01-20T00:00:00Z"));
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_20, null)
-                .andExpect(status().isCreated());
+                .andExpect(jsonPath("$.validFrom").value("2027-02-01T00:00:00Z"))
+                .andExpect(jsonPath("$.validTo").value("2027-02-10T00:00:00Z"))
+                .andExpect(jsonPath("$.warnings", hasSize(0)))
+                .andExpect(jsonPath("$.id").doesNotExist());
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("7000.00"), JAN_1, JAN_15_10H),
-                new PriceRow(new BigDecimal("6300.00"), JAN_15_10H, JAN_20),
-                new PriceRow(new BigDecimal("7000.00"), JAN_20, null));
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, null),
+                sale("6300.00", FEB_1, FEB_10));
+        assertThat(amountInEffect(PO_12, JAN_20)).isEqualTo("7000.00");
+        assertThat(amountInEffect(PO_12, FEB_1)).isEqualTo("6300.00");
+        assertThat(amountInEffect(PO_12, FEB_5)).isEqualTo("6300.00");
+        assertThat(amountInEffect(PO_12, FEB_10)).isEqualTo("7000.00");
+        assertThat(amountInEffect(PO_12, FEB_12)).isEqualTo("7000.00");
         assertThat(jdbc.queryForList("SELECT DISTINCT created_by FROM product_price", String.class))
                 .containsExactly(AdminProductService.CREATED_BY);
         assertThat(jdbc.queryForList(
@@ -238,69 +263,218 @@ class AdminProductsIntegrationTest {
     }
 
     @Test
-    void openEndedVersionThatStartsLaterClosesTheOpenPrice() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+    void regularChangeDuringASaleClosesTheRegularPriceAndLeavesTheSaleAlone() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7500.00", 12, JAN_20, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "7500.00", 12, FEB_5, null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("REGULAR"))
+                .andExpect(jsonPath("$.warnings", hasSize(0)));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("7000.00"), JAN_1, JAN_20),
-                new PriceRow(new BigDecimal("7500.00"), JAN_20, null));
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, FEB_5),
+                sale("6300.00", FEB_1, FEB_10),
+                regular("7500.00", FEB_5, null));
+        assertThat(amountInEffect(PO_12, FEB_7)).isEqualTo("6300.00");
+        assertThat(amountInEffect(PO_12, FEB_12)).isEqualTo("7500.00");
     }
 
-    @ParameterizedTest(name = "starting {0}")
-    @CsvSource({
-            "2027-01-01T00:00:00Z, ",                       // at the open price's validFrom, open-ended
-            "2027-01-01T00:00:00Z, 2027-01-10T00:00:00Z",   // at the open price's validFrom, bounded
-            "2026-12-01T00:00:00Z, ",                       // before it, open-ended
-            "2026-12-01T00:00:00Z, 2027-01-10T00:00:00Z",   // before it, ending inside it
-    })
-    void versionStartingAtOrBeforeTheOpenPriceIsRejectedWith409AndNothingChanges(Instant validFrom,
-            Instant validTo) throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+    @ParameterizedTest(name = "regular change added {0} the sale")
+    @ValueSource(strings = { "before", "after" })
+    void regularChangeScheduledAfterASaleTakesOverWhenItStarts(String order) throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
+        if (order.equals("before")) {
+            addPrice(PO_12, "MONTHLY", "7500.00", 12, MAR_1, null).andExpect(status().isCreated());
+            addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
+        } else {
+            addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
+            addPrice(PO_12, "MONTHLY", "7500.00", 12, MAR_1, null).andExpect(status().isCreated());
+        }
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, validFrom, validTo)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("CONFLICT"))
-                .andExpect(jsonPath("$.violations[0].rule").value("PRICE_OVERLAP"));
-
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), JAN_1, null));
-    }
-
-    @Test
-    void boundedVersionBeforeTheOpenPriceThatOverlapsNothingIsAddedAndLeavesItAlone() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_20, null).andExpect(status().isCreated());
-
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, JAN_1, JAN_15_10H).andExpect(status().isCreated());
-
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("6300.00"), JAN_1, JAN_15_10H),
-                new PriceRow(new BigDecimal("7000.00"), JAN_20, null));
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, MAR_1),
+                sale("6300.00", FEB_1, FEB_10),
+                regular("7500.00", MAR_1, null));
+        assertThat(amountInEffect(PO_12, FEB_5)).isEqualTo("6300.00");
+        assertThat(amountInEffect(PO_12, FEB_12)).isEqualTo("7000.00");
+        assertThat(amountInEffect(PO_12, MAR_2)).isEqualTo("7500.00");
     }
 
     @ParameterizedTest(name = "{0} to {1}")
     @CsvSource({
-            "2027-01-18T00:00:00Z, 2027-01-25T00:00:00Z",   // starts inside the sale
-            "2027-01-18T00:00:00Z, ",                       // starts inside the sale, open-ended
-            "2027-01-14T00:00:00Z, 2027-01-16T00:00:00Z",   // starts in the closed 7000 version
+            "2027-01-25T00:00:00Z, 2027-02-05T00:00:00Z",   // ends inside the stored sale
+            "2027-02-05T00:00:00Z, 2027-02-20T00:00:00Z",   // starts inside it
+            "2027-02-03T00:00:00Z, 2027-02-07T00:00:00Z",   // lies inside it
+            "2027-01-25T00:00:00Z, 2027-02-20T00:00:00Z",   // contains it
+            "2027-02-01T00:00:00Z, 2027-02-10T00:00:00Z",   // the same period
     })
-    void versionOverlappingABoundedPriceIsRejectedWith409AndNothingChanges(Instant validFrom, Instant validTo)
-            throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20).andExpect(status().isCreated());
+    void saleOverlappingAnotherSaleIsRejectedWith409SaleOverlapAndNothingChanges(Instant validFrom,
+            Instant validTo) throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6500.00", 12, validFrom, validTo)
+        addPrice(PO_12, "MONTHLY", "6000.00", 12, validFrom, validTo)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("CONFLICT"))
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("SALE_OVERLAP"));
+
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, null),
+                sale("6300.00", FEB_1, FEB_10));
+    }
+
+    @Test
+    void salesWhereOneEndsWhenTheNextStartsAreAccepted() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
+
+        addPrice(PO_12, "MONTHLY", "6000.00", 12, FEB_10, FEB_12).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6500.00", 12, JAN_20, FEB_1).andExpect(status().isCreated());
+
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, null),
+                sale("6500.00", JAN_20, FEB_1),
+                sale("6300.00", FEB_1, FEB_10),
+                sale("6000.00", FEB_10, FEB_12));
+        assertThat(amountInEffect(PO_12, FEB_1)).isEqualTo("6300.00");
+        assertThat(amountInEffect(PO_12, FEB_10)).isEqualTo("6000.00");
+        assertThat(amountInEffect(PO_12, FEB_12)).isEqualTo("7000.00");
+    }
+
+    @ParameterizedTest(name = "{0} to {1}")
+    @CsvSource({
+            "2027-01-01T00:00:00Z, 2027-01-10T00:00:00Z",   // starts with the regular price
+            "2026-12-01T00:00:00Z, 2027-01-10T00:00:00Z",   // starts before it, ends inside it
+    })
+    void saleOverlappingTheRegularPriceIsAcceptedAndLeavesItUntouched(Instant validFrom, Instant validTo)
+            throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, validTo)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("SALE"))
+                .andExpect(jsonPath("$.warnings", hasSize(0)));
+
+        assertThat(priceRows(PO_12)).containsExactlyInAnyOrder(
+                regular("7000.00", JAN_1, null),
+                sale("6300.00", validFrom, validTo));
+        assertThat(amountInEffect(PO_12, validTo)).isEqualTo("7000.00");
+    }
+
+    @ParameterizedTest(name = "starting {0}")
+    @ValueSource(strings = {
+            "2027-01-01T00:00:00Z",   // at the open regular price's validFrom
+            "2026-12-01T00:00:00Z",   // before it
+    })
+    void regularPriceStartingAtOrBeforeTheOpenRegularPriceIsRejectedWith409PriceOverlapAndNothingChanges(
+            Instant validFrom) throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("CONFLICT"))
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("PRICE_OVERLAP"));
+
+        assertThat(priceRows(PO_12)).containsExactly(regular("7000.00", JAN_1, null));
+    }
+
+    @Test
+    void regularPriceOverlappingAClosedRegularVersionIsRejectedWith409PriceOverlapEvenDuringASale()
+            throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "7500.00", 12, FEB_1, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20).andExpect(status().isCreated());
+
+        // The open regular version starts after JAN_20, so it is not closed; the new one would
+        // overlap both regular versions.
+        addPrice(PO_12, "MONTHLY", "6900.00", 12, JAN_20, null)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.violations", hasSize(1)))
                 .andExpect(jsonPath("$.violations[0].rule").value("PRICE_OVERLAP"));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("7000.00"), JAN_1, JAN_15_10H),
-                new PriceRow(new BigDecimal("6300.00"), JAN_15_10H, JAN_20));
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_1, FEB_1),
+                sale("6300.00", JAN_15_10H, JAN_20),
+                regular("7500.00", FEB_1, null));
+    }
+
+    @Test
+    void saleBreakingABusinessRuleIsRejectedWith422EvenWhenItAlsoOverlapsASale() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
+
+        addPrice(PO_12, "ONE_TIME", "6000.00", 12, FEB_5, FEB_12)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.violations", hasSize(1)))
+                .andExpect(jsonPath("$.violations[0].rule").value("ONE_TIME_WITH_INSTALLMENTS"));
+
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_15, null),
+                sale("6300.00", FEB_1, FEB_10));
+    }
+
+    @ParameterizedTest(name = "regular price from {0}")
+    @CsvSource(nullValues = "none", value = {
+            "none",                    // no regular price at all
+            "2027-03-01T00:00:00Z",    // the regular price starts after the sale ends
+    })
+    void saleWithNoRegularPriceInEffectAtItsEndIsStoredWithANoRegularPriceAfterSaleWarning(Instant regularFrom)
+            throws Exception {
+        createPaymentProduct(PO_12);
+        if (regularFrom != null) {
+            addPrice(PO_12, "MONTHLY", "7000.00", 12, regularFrom, null).andExpect(status().isCreated());
+        }
+
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("SALE"))
+                .andExpect(jsonPath("$.warnings", hasSize(1)))
+                .andExpect(jsonPath("$.warnings[0].rule").value("NO_REGULAR_PRICE_AFTER_SALE"))
+                .andExpect(jsonPath("$.warnings[0].field").value("validTo"))
+                .andExpect(jsonPath("$.warnings[0].message").isNotEmpty());
+
+        assertThat(priceRows(PO_12)).contains(sale("6300.00", FEB_1, FEB_10));
+        assertThat(prices.findInEffect(PO_12, FEB_10)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "regular price from {0}")
+    @ValueSource(strings = {
+            "2027-01-15T00:00:00Z",   // before the sale, still open at its end
+            "2027-02-05T00:00:00Z",   // starts during the sale
+            "2027-02-10T00:00:00Z",   // starts exactly when the sale ends
+    })
+    void saleWithARegularPriceInEffectAtItsEndHasNoWarning(Instant regularFrom) throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, regularFrom, null).andExpect(status().isCreated());
+
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.warnings", hasSize(0)));
+
+        assertThat(amountInEffect(PO_12, FEB_10)).isEqualTo("7000.00");
+    }
+
+    @Test
+    void openEndedVersionThatStartsLaterClosesTheOpenRegularPrice() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+
+        addPrice(PO_12, "MONTHLY", "7500.00", 12, JAN_20, null).andExpect(status().isCreated());
+
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_1, JAN_20),
+                regular("7500.00", JAN_20, null));
     }
 
     /** Each input would break a CHECK on product_price; it is rejected before reaching the database. */
@@ -316,16 +490,16 @@ class AdminProductsIntegrationTest {
     void priceBreakingAProductPriceCheckIsRejectedAndNothingChanges(String description, String chargeType,
             String amount, Integer installments, Instant validFrom, Instant validTo, int expectedStatus, String rule)
             throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
-        addPrice("PO_12_IPHONE_17", chargeType, amount, installments, validFrom, validTo)
+        addPrice(PO_12, chargeType, amount, installments, validFrom, validTo)
                 .andExpect(status().is(expectedStatus))
                 .andExpect(jsonPath("$.violations", hasSize(1)))
                 .andExpect(jsonPath("$.violations[0].rule").value(rule));
 
         // The open price was not closed either.
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), JAN_1, null));
+        assertThat(priceRows(PO_12)).containsExactly(regular("7000.00", JAN_1, null));
     }
 
     /** timestamptz keeps microseconds, so these instants would be stored equal to validFrom. */
@@ -336,24 +510,24 @@ class AdminProductsIntegrationTest {
     })
     void instantWithASubMicrosecondPartIsRejectedWith400AndNothingChanges(String description, Instant validFrom,
             Instant validTo, String field) throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, validFrom, validTo)
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, validTo)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.violations", hasSize(1)))
                 .andExpect(jsonPath("$.violations[0].rule").value("INVALID_FIELD"))
                 .andExpect(jsonPath("$.violations[0].field").value(field));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), JAN_1, null));
+        assertThat(priceRows(PO_12)).containsExactly(regular("7000.00", JAN_1, null));
     }
 
     @Test
     void validFromBeforeNowIsRejectedWith422AndNothingIsStored() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
+        createPaymentProduct(PO_12);
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, NOW.minusNanos(1_000), null)
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, NOW.minusNanos(1_000), null)
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.error").value("UNPROCESSABLE"))
                 .andExpect(jsonPath("$.violations", hasSize(1)))
@@ -365,50 +539,67 @@ class AdminProductsIntegrationTest {
 
     @Test
     void validFromEqualToNowIsAccepted() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
+        createPaymentProduct(PO_12);
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, NOW, null)
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, NOW, null)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.validFrom").value("2026-11-01T00:00:00Z"));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("7000.00"), NOW, null));
+        assertThat(priceRows(PO_12)).containsExactly(regular("7000.00", NOW, null));
     }
 
     @Test
     void omittedValidFromStartsTheVersionNowInWholeMicroseconds() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
+        createPaymentProduct(PO_12);
         CLOCK.setInstant(Instant.parse("2026-11-01T09:30:00.123456789Z"));
         Instant nowInMicros = Instant.parse("2026-11-01T09:30:00.123456Z");
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, null, JAN_1)
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, null, JAN_1)
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("SALE"))
                 .andExpect(jsonPath("$.validFrom").value("2026-11-01T09:30:00.123456Z"))
                 .andExpect(jsonPath("$.validTo").value("2027-01-01T00:00:00Z"));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("7000.00"), nowInMicros, JAN_1));
+        assertThat(priceRows(PO_12)).containsExactly(sale("7000.00", nowInMicros, JAN_1));
     }
 
     @Test
-    void omittedValidFromClosesTheOpenPriceNow() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+    void omittedValidFromClosesTheOpenRegularPriceNow() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
         CLOCK.setInstant(JAN_15_10H);
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "6300.00", 12, null, JAN_20)
+        addPrice(PO_12, "MONTHLY", "7500.00", 12, null, null)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.validFrom").value("2027-01-15T10:00:00Z"));
 
-        assertThat(priceRows("PO_12_IPHONE_17")).containsExactly(
-                new PriceRow(new BigDecimal("7000.00"), JAN_1, JAN_15_10H),
-                new PriceRow(new BigDecimal("6300.00"), JAN_15_10H, JAN_20));
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_1, JAN_15_10H),
+                regular("7500.00", JAN_15_10H, null));
+    }
+
+    @Test
+    void omittedValidFromStartsASaleNowAndLeavesTheRegularPriceOpen() throws Exception {
+        createPaymentProduct(PO_12);
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
+        CLOCK.setInstant(JAN_15_10H);
+
+        addPrice(PO_12, "MONTHLY", "6300.00", 12, null, JAN_20)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("SALE"))
+                .andExpect(jsonPath("$.validFrom").value("2027-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.validTo").value("2027-01-20T00:00:00Z"));
+
+        assertThat(priceRows(PO_12)).containsExactly(
+                regular("7000.00", JAN_1, null),
+                sale("6300.00", JAN_15_10H, JAN_20));
     }
 
     @Test
     void omittedValidFromStillNeedsValidToAfterNow() throws Exception {
-        createPaymentProduct("PO_12_IPHONE_17");
+        createPaymentProduct(PO_12);
 
-        addPrice("PO_12_IPHONE_17", "MONTHLY", "7000.00", 12, null, NOW)
+        addPrice(PO_12, "MONTHLY", "7000.00", 12, null, NOW)
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.violations", hasSize(1)))
                 .andExpect(jsonPath("$.violations[0].rule").value("VALID_TO_NOT_AFTER_VALID_FROM"));
@@ -440,17 +631,33 @@ class AdminProductsIntegrationTest {
                 .andExpect(jsonPath("$.amount").value(0))
                 .andExpect(jsonPath("$.installments").isEmpty());
 
-        assertThat(priceRows("PO_OTC_IPHONE_17")).containsExactly(new PriceRow(new BigDecimal("0.00"), JAN_1, null));
+        assertThat(priceRows("PO_OTC_IPHONE_17")).containsExactly(regular("0.00", JAN_1, null));
     }
 
-    private record PriceRow(BigDecimal amount, Instant validFrom, Instant validTo) {
+    private record PriceRow(String kind, BigDecimal amount, Instant validFrom, Instant validTo) {
+    }
+
+    private static PriceRow regular(String amount, Instant validFrom, Instant validTo) {
+        return new PriceRow("REGULAR", new BigDecimal(amount), validFrom, validTo);
+    }
+
+    private static PriceRow sale(String amount, Instant validFrom, Instant validTo) {
+        return new PriceRow("SALE", new BigDecimal(amount), validFrom, validTo);
     }
 
     private List<PriceRow> priceRows(String productId) {
-        return jdbc.query("SELECT amount, valid_from, valid_to FROM product_price WHERE product_id = ? ORDER BY valid_from",
-                (rs, i) -> new PriceRow(rs.getBigDecimal("amount"), toInstant(rs.getTimestamp("valid_from")),
-                        toInstant(rs.getTimestamp("valid_to"))),
+        return jdbc.query("""
+                SELECT price_kind, amount, valid_from, valid_to FROM product_price
+                WHERE product_id = ? ORDER BY valid_from, price_kind
+                """,
+                (rs, i) -> new PriceRow(rs.getString("price_kind"), rs.getBigDecimal("amount"),
+                        toInstant(rs.getTimestamp("valid_from")), toInstant(rs.getTimestamp("valid_to"))),
                 productId);
+    }
+
+    /** The amount of the price in effect at {@code at} (section 9), as a plain string such as "7000.00". */
+    private String amountInEffect(String productId, Instant at) {
+        return prices.findInEffect(productId, at).map(price -> price.getAmount().toPlainString()).orElse(null);
     }
 
     private static Instant toInstant(Timestamp timestamp) {

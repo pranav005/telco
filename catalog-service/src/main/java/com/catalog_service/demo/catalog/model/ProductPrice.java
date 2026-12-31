@@ -21,8 +21,9 @@ import jakarta.persistence.Table;
  * A versioned charge for a product, valid from {@code validFrom} until {@code validTo} (null =
  * open-ended). Table {@code product_price}. The numeric id is internal and never exposed.
  * Prices are inserted, never updated (docs/catalog-redesign.md, section 9): the only change to a
- * stored version is closing an open-ended one ({@link #closeAt(Instant)}), so every other column
- * is mapped {@code updatable = false}.
+ * stored version is closing an open-ended REGULAR one ({@link #closeAt(Instant)}), so every other
+ * column is mapped {@code updatable = false}. A {@link PriceKind#SALE} always has a
+ * {@code validTo} (chk_product_price_sale_has_end).
  */
 @Entity
 @Table(name = "product_price")
@@ -35,6 +36,10 @@ public class ProductPrice {
 
     @Column(name = "product_id", nullable = false, length = 64, updatable = false)
     private String productId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "price_kind", nullable = false, length = 16, updatable = false)
+    private PriceKind kind;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "charge_type", nullable = false, length = 16, updatable = false)
@@ -67,9 +72,10 @@ public class ProductPrice {
     protected ProductPrice() {
     }
 
-    public ProductPrice(String productId, ChargeType chargeType, BigDecimal amount, String currency,
-            Integer installments, Instant validFrom, Instant validTo, String createdBy) {
+    public ProductPrice(String productId, PriceKind kind, ChargeType chargeType, BigDecimal amount,
+            String currency, Integer installments, Instant validFrom, Instant validTo, String createdBy) {
         this.productId = productId;
+        this.kind = kind;
         this.chargeType = chargeType;
         this.amount = amount;
         this.currency = currency;
@@ -101,6 +107,10 @@ public class ProductPrice {
 
     public String getProductId() {
         return productId;
+    }
+
+    public PriceKind getKind() {
+        return kind;
     }
 
     public ChargeType getChargeType() {

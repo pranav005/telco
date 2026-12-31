@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.ChargeType;
+import com.catalog_service.demo.catalog.model.PriceKind;
 
 /**
  * Request validation and status codes of the products admin API, with the service mocked. Every
@@ -147,22 +148,44 @@ class AdminProductControllerTest {
     @Test
     void addPriceReturns201WithTheVersion() throws Exception {
         when(service.addPrice(eq("PO_12_IPHONE_17"), any())).thenReturn(new PriceVersionResponse("PO_12_IPHONE_17",
-                ChargeType.MONTHLY, new BigDecimal("7000.00"), "INR", 12, Instant.parse("2027-01-01T00:00:00Z"), null));
+                PriceKind.REGULAR, ChargeType.MONTHLY, new BigDecimal("7000.00"), "INR", 12,
+                Instant.parse("2027-01-01T00:00:00Z"), null, List.of()));
 
         postJson("/admin/products/PO_12_IPHONE_17/prices", VALID_PRICE)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.productId").value("PO_12_IPHONE_17"))
+                .andExpect(jsonPath("$.kind").value("REGULAR"))
                 .andExpect(jsonPath("$.amount").value(7000.00))
                 .andExpect(jsonPath("$.validFrom").value("2027-01-01T00:00:00Z"))
                 .andExpect(jsonPath("$.validTo").isEmpty())
+                .andExpect(jsonPath("$.warnings", hasSize(0)))
                 .andExpect(jsonPath("$.id").doesNotExist());
+    }
+
+    @Test
+    void addPriceReturnsWarningsInTheViolationShape() throws Exception {
+        when(service.addPrice(eq("PO_12_IPHONE_17"), any())).thenReturn(new PriceVersionResponse("PO_12_IPHONE_17",
+                PriceKind.SALE, ChargeType.MONTHLY, new BigDecimal("6300.00"), "INR", 12,
+                Instant.parse("2027-02-01T00:00:00Z"), Instant.parse("2027-02-10T00:00:00Z"),
+                List.of(new Violation("NO_REGULAR_PRICE_AFTER_SALE", "validTo", "no regular price at the end"))));
+
+        postJson("/admin/products/PO_12_IPHONE_17/prices", """
+                {"chargeType": "MONTHLY", "amount": 6300.00, "currency": "INR", "installments": 12,
+                 "validFrom": "2027-02-01T00:00:00Z", "validTo": "2027-02-10T00:00:00Z"}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("SALE"))
+                .andExpect(jsonPath("$.warnings", hasSize(1)))
+                .andExpect(jsonPath("$.warnings[0].rule").value("NO_REGULAR_PRICE_AFTER_SALE"))
+                .andExpect(jsonPath("$.warnings[0].field").value("validTo"))
+                .andExpect(jsonPath("$.warnings[0].message").value("no regular price at the end"));
     }
 
     @Test
     void addPriceWithoutValidFromIsPassedToTheServiceWithNoStart() throws Exception {
         when(service.addPrice(eq("PO_12_IPHONE_17"), argThat(request -> request.validFrom() == null)))
-                .thenReturn(new PriceVersionResponse("PO_12_IPHONE_17", ChargeType.MONTHLY,
-                        new BigDecimal("7000.00"), "INR", 12, Instant.parse("2027-01-01T00:00:00Z"), null));
+                .thenReturn(new PriceVersionResponse("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY,
+                        new BigDecimal("7000.00"), "INR", 12, Instant.parse("2027-01-01T00:00:00Z"), null, List.of()));
 
         postJson("/admin/products/PO_12_IPHONE_17/prices", """
                 {"chargeType": "MONTHLY", "amount": 7000.00, "currency": "INR", "installments": 12}

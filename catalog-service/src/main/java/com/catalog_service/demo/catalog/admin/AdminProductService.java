@@ -6,7 +6,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import java.sql.SQLException;
@@ -19,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.catalog_service.demo.catalog.model.CatalogProduct;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.ChargeType;
+import com.catalog_service.demo.catalog.model.PriceKind;
 import com.catalog_service.demo.catalog.model.ProductAttribute;
 import com.catalog_service.demo.catalog.model.ProductPrice;
 import com.catalog_service.demo.catalog.repository.CatalogProductRepository;
@@ -29,7 +29,7 @@ import com.catalog_service.demo.catalog.repository.ProductPriceRepository;
  * Creates products with their attributes and adds price versions (docs/catalog-redesign.md,
  * sections 8 and 9). Rules that only need the request (and the product's type) are checked first
  * and reported together as 422; conflicts with stored rows (a taken business ID, an overlapping
- * price) are left to the database constraints and reported as 409.
+ * price of the same kind) are left to the database constraints and reported as 409.
  */
 @Service
 public class AdminProductService {
@@ -42,7 +42,10 @@ public class AdminProductService {
 
     /** Postgres SQLSTATE unique_violation. */
     private static final String UNIQUE_VIOLATION = "23505";
-    /** Postgres SQLSTATE exclusion_violation; product_price has one EXCLUDE constraint, the overlap rule. */
+    /**
+     * Postgres SQLSTATE exclusion_violation; product_price has one EXCLUDE constraint, the overlap
+     * rule per kind, so the clash is always with a version of the request's kind.
+     */
     private static final String EXCLUSION_VIOLATION = "23P01";
     private static final String UNIQUE_PRODUCT_ID = "uq_product_product_id";
 
@@ -86,10 +89,16 @@ public class AdminProductService {
     }
 
     /**
-     * Adds a price version. It starts at {@code validFrom}, or now when that is omitted, and may not
-     * start in the past. When the product's open-ended version starts before the new one, it is
-     * closed at the new version's start first, in the same transaction; any overlap left after
-     * that is rejected by the EXCLUDE constraint, so nothing already stored is rewritten.
+     * Adds a price version (docs/catalog-redesign.md, section 9). It starts at {@code validFrom},
+     * or now when that is omitted, and may not start in the past. Its kind is inferred: a
+     * {@code validTo} makes it a SALE, none a REGULAR version.
+     *
+     * <p>A REGULAR version first closes the product's open-ended REGULAR version at its start, when
+     * that one starts earlier, in the same transaction. A SALE changes nothing already stored: it
+     * is laid over the regular price, which is therefore in effect again when the sale ends. Any
+     * overlap left with a version of the same kind is rejected by the EXCLUDE constraint (409).
+     * A SALE with no REGULAR version in effect at its end is stored with a
+     * {@code NO_REGULAR_PRICE_AFTER_SALE} warning.
      */
     @Transactional
     public PriceVersionResponse addPrice(String productId, AddPriceRequest request) {
@@ -101,6 +110,7 @@ public class AdminProductService {
         // Whole microseconds, like timestamptz, so the instant compared here is the one stored.
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Instant validFrom = request.validFrom() == null ? now : request.validFrom();
+        PriceKind kind = request.validTo() == null ? PriceKind.REGULAR : PriceKind.SALE;
 
         List<Violation> violations = priceRuleViolations(product, request, validFrom, now);
         if (!violations.isEmpty()) {
@@ -108,30 +118,57 @@ public class AdminProductService {
                     violations);
         }
 
-        Optional<ProductPrice> open = prices.findByProductIdAndValidToIsNull(productId)
-                .filter(current -> current.getValidFrom().isBefore(validFrom));
-        open.ifPresent(current -> {
-            current.closeAt(validFrom);
-            // Write the close before the insert: the EXCLUDE constraint is checked per statement.
-            prices.flush();
-        });
+        if (kind == PriceKind.REGULAR) {
+            prices.findByProductIdAndKindAndValidToIsNull(productId, PriceKind.REGULAR)
+                    .filter(current -> current.getValidFrom().isBefore(validFrom))
+                    .ifPresent(current -> {
+                        current.closeAt(validFrom);
+                        // Write the close before the insert: the EXCLUDE constraint is checked per statement.
+                        prices.flush();
+                    });
+        }
 
+        ProductPrice saved;
         try {
-            ProductPrice saved = prices.saveAndFlush(new ProductPrice(productId, request.chargeType(),
-                    request.amount(), request.currency(), request.installments(), validFrom, request.validTo(),
-                    CREATED_BY));
-            return PriceVersionResponse.from(saved);
+            saved = prices.saveAndFlush(new ProductPrice(productId, kind, request.chargeType(), request.amount(),
+                    request.currency(), request.installments(), validFrom, request.validTo(), CREATED_BY));
         } catch (DataIntegrityViolationException e) {
             if (EXCLUSION_VIOLATION.equals(sqlState(e))) {
-                String period = "[" + validFrom + ", " + (request.validTo() == null ? "open" : request.validTo()) + ")";
-                throw AdminApiException.conflict("Price version " + period + " overlaps a stored version of " + productId,
-                        new Violation("PRICE_OVERLAP", "validFrom",
-                                "the period " + period + " overlaps an existing price version of " + productId
-                                        + "; only an open-ended version that starts before validFrom is closed"
-                                        + " automatically, and stored versions are never rewritten"));
+                throw overlap(productId, kind, validFrom, request.validTo());
             }
             throw e;
         }
+
+        List<Violation> warnings = new ArrayList<>();
+        if (kind == PriceKind.SALE && !regularPriceCovers(productId, request.validTo())) {
+            warnings.add(new Violation("NO_REGULAR_PRICE_AFTER_SALE", "validTo",
+                    "no regular price of " + productId + " is in effect at " + request.validTo()
+                            + ", when the sale ends; the product has no price from then until a regular"
+                            + " price starts"));
+        }
+        return PriceVersionResponse.from(saved, warnings);
+    }
+
+    /** The 409 for a version that overlaps a stored version of the same kind. */
+    private static AdminApiException overlap(String productId, PriceKind kind, Instant validFrom, Instant validTo) {
+        String period = "[" + validFrom + ", " + (validTo == null ? "open" : validTo) + ")";
+        if (kind == PriceKind.SALE) {
+            return AdminApiException.conflict("Sale " + period + " overlaps a stored sale of " + productId,
+                    new Violation("SALE_OVERLAP", "validFrom",
+                            "the sale " + period + " overlaps another sale of " + productId
+                                    + "; a product has at most one sale at any instant, and stored sales are"
+                                    + " never rewritten"));
+        }
+        return AdminApiException.conflict("Price version " + period + " overlaps a stored regular version of "
+                + productId,
+                new Violation("PRICE_OVERLAP", "validFrom",
+                        "the period " + period + " overlaps an existing regular price version of " + productId
+                                + "; only an open-ended regular version that starts before validFrom is closed"
+                                + " automatically, and stored versions are never rewritten"));
+    }
+
+    private boolean regularPriceCovers(String productId, Instant at) {
+        return prices.findCovering(productId, at).stream().anyMatch(price -> price.getKind() == PriceKind.REGULAR);
     }
 
     private static List<Violation> repeatedAttributeNames(List<AttributeEntry> entries) {
