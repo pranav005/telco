@@ -38,7 +38,7 @@ with their current prices.
 | Bundle reuse | Optional: a bundle may belong to one package or be shared. Its contents, place in the tree, rules and order are always per package. |
 | Attributes | Product level only, as name/value rows. `is_active` is a column, the one universal field. |
 | Publish | Structural rules S1-S10 run when a package moves `DRAFT` to `ACTIVE`. |
-| Selection rules | On the row that places a bundle in a package (`package_bundle`): `required`, `min_select`, `max_select`, `display_order`. On the row that places a product in a bundle (`bundle_product`): `selection`, one of `OPTIONAL` (offered, not pre-selected), `DEFAULT` (pre-selected, the customer may remove it) or `MANDATORY` (pre-selected, cannot be removed). |
+| Selection rules | On the row that places a bundle in a package (`package_bundle`): `required`, `min_select`, `max_select`, `display_order`. On the row that places a product in a bundle (`bundle_product`): `selection`, one of `OPTIONAL` (offered, not pre-selected), `DEFAULT` (the system pre-selects it wherever it sits; the customer may remove it or pick another product instead) or `MANDATORY` (pre-selected whenever its bundle is in the order, cannot be removed). |
 | Prices | Versioned `product_price` with validity dates. `charge_type` lives there, not on `product`. No price ID is exposed. Orders send the expected amount. |
 | Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT products have prices. |
 | Bundle types | `SPECIFICATION`, `PAYMENT` and `SERVICE` are labels for the UI only: no publish rule depends on a bundle's type, and a package needs no particular kind of bundle. |
@@ -241,16 +241,20 @@ How the rules read:
   products, `MANDATORY` and `DEFAULT` ones included, plus child bundles in which at least one
   product is picked. `1:2` means one or two; `1:1` over four products means exactly one of them.
 - `required` applies whenever the bundle's parent is in play; for a top-level bundle, always. A
-  required bundle is always in the order then, and its cardinality must hold; the customer need
-  not choose anything when its ancestors are all required, because the admin pre-selects its
-  `DEFAULT` and `MANDATORY` products (rule S4). A required child of an optional bundle is not
-  pre-filled; the customer makes its pick when they take the parent. An optional bundle is
-  offered as a choice with nothing pre-selected (rule S5); once the customer picks anything in it,
-  it is in play: its `MANDATORY` products must be in the order and its cardinality must hold.
+  required bundle is always in the order then, and its cardinality must hold. An optional bundle
+  is in play once anything in it is picked: its `MANDATORY` products must then be in the order and
+  its cardinality must hold.
 - Each product's `selection` on `bundle_product` says how it is offered in its bundle:
-  `OPTIONAL` (offered, not pre-selected), `DEFAULT` (pre-selected, the customer may remove it) or
-  `MANDATORY` (pre-selected, cannot be removed; an order whose bundle is in play without it
-  fails).
+  `OPTIONAL` (offered, not pre-selected), `DEFAULT` (the system pre-selects it wherever it sits,
+  in an optional bundle too; the customer may remove it or pick another product instead) or
+  `MANDATORY` (pre-selected whenever its bundle is in the order, cannot be removed; an order whose
+  bundle is in play without it fails).
+- The **pre-filled order** is what the system selects before the customer changes anything. A
+  bundle is in it when it is a required top-level bundle, a required child of a bundle in it,
+  holds a `DEFAULT` product, or has a child bundle in it (so a `DEFAULT` product inside an
+  optional bundle, at any depth, brings that bundle and its ancestors in). It holds every
+  `DEFAULT` and `MANDATORY` product of those bundles. Rule S4 makes it a valid order, so the
+  customer need not choose anything.
 - `max_select = 1` renders as radio buttons; otherwise checkboxes.
 - `NULLS NOT DISTINCT` (Postgres 15+, we run 17) makes the uniqueness also cover top-level
   bundles, whose parent is null.
@@ -357,8 +361,8 @@ it. To see association rows with their package's status, join to `package` (or u
 | S1 | The package has at least one top-level bundle. | activate |
 | S2 | Every bundle holds at least one item (a product or a child bundle), and at least `min_select` pickable items (active products, or child bundles that can be satisfied). | activate |
 | S3 | `0 ≤ min_select ≤ max_select`; a required bundle has `min_select ≥ 1`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
-| S4 | In a required bundle in the pre-filled order (one whose ancestors are all required), the pre-selected direct items (its `DEFAULT` and `MANDATORY` products plus its required child bundles) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. A required child of an optional bundle is not pre-filled; the customer makes its pick when they take the parent. | activate |
-| S5 | An optional bundle has no `DEFAULT` products (it is offered with nothing pre-selected; `MANDATORY` products are allowed and join the order when the customer takes the bundle). In every bundle, the `MANDATORY` products plus the required child bundles number at most `max_select`, because all of them are in the order whenever the bundle is. | activate |
+| S4 | In every bundle of the pre-filled order (section 5), its pre-filled direct items (its `DEFAULT` and `MANDATORY` products and its child bundles in the pre-filled order) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. | activate |
+| S5 | In every bundle, the `MANDATORY` products plus the required child bundles number at most `max_select`, because all of them are in the order whenever the bundle is. | activate |
 | S6 | Every PAYMENT product in the package has a price valid at activation time. | activate |
 | S7 | All prices in the package share one currency. | activate |
 | S8 | No cycles: following `parent_bundle_id` always reaches a top-level bundle. | activate |
