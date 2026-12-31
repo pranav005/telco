@@ -242,10 +242,11 @@ How the rules read:
   product is picked. `1:2` means one or two; `1:1` over four products means exactly one of them.
 - `required` applies whenever the bundle's parent is in play; for a top-level bundle, always. A
   required bundle is always in the order then, and its cardinality must hold; the customer need
-  not choose anything, because the admin pre-selects its `DEFAULT` and `MANDATORY` products (rule
-  S4). An optional bundle is offered as a choice with nothing pre-selected (rule S5); once the
-  customer picks anything in it, it is in play: its `MANDATORY` products must be in the order and
-  its cardinality must hold.
+  not choose anything when its ancestors are all required, because the admin pre-selects its
+  `DEFAULT` and `MANDATORY` products (rule S4). A required child of an optional bundle is not
+  pre-filled; the customer makes its pick when they take the parent. An optional bundle is
+  offered as a choice with nothing pre-selected (rule S5); once the customer picks anything in it,
+  it is in play: its `MANDATORY` products must be in the order and its cardinality must hold.
 - Each product's `selection` on `bundle_product` says how it is offered in its bundle:
   `OPTIONAL` (offered, not pre-selected), `DEFAULT` (pre-selected, the customer may remove it) or
   `MANDATORY` (pre-selected, cannot be removed; an order whose bundle is in play without it
@@ -356,8 +357,8 @@ it. To see association rows with their package's status, join to `package` (or u
 | S1 | The package has at least one top-level bundle. | activate |
 | S2 | Every bundle holds at least one item (a product or a child bundle), and at least `min_select` pickable items (active products, or child bundles that can be satisfied). | activate |
 | S3 | `0 ≤ min_select ≤ max_select`; a required bundle has `min_select ≥ 1`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
-| S4 | In a required bundle, the pre-selected direct items (its `DEFAULT` and `MANDATORY` products plus its required child bundles) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. | activate |
-| S5 | An optional bundle has no `DEFAULT` products (it is offered with nothing pre-selected; `MANDATORY` products are allowed and join the order when the customer takes the bundle). In every bundle, the `MANDATORY` products number at most `max_select`, so an order that takes the bundle can hold them all. | activate |
+| S4 | In a required bundle in the pre-filled order (one whose ancestors are all required), the pre-selected direct items (its `DEFAULT` and `MANDATORY` products plus its required child bundles) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. A required child of an optional bundle is not pre-filled; the customer makes its pick when they take the parent. | activate |
+| S5 | An optional bundle has no `DEFAULT` products (it is offered with nothing pre-selected; `MANDATORY` products are allowed and join the order when the customer takes the bundle). In every bundle, the `MANDATORY` products plus the required child bundles number at most `max_select`, because all of them are in the order whenever the bundle is. | activate |
 | S6 | Every PAYMENT product in the package has a price valid at activation time. | activate |
 | S7 | All prices in the package share one currency. | activate |
 | S8 | No cycles: following `parent_bundle_id` always reaches a top-level bundle. | activate |
