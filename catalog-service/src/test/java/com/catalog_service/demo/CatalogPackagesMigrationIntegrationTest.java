@@ -55,8 +55,8 @@ class CatalogPackagesMigrationIntegrationTest {
     @BeforeEach
     void emptyCatalogTables() {
         jdbc.execute("""
-                TRUNCATE product_price, product_attribute, bundle_product, package_bundle,
-                         product, bundle, package RESTART IDENTITY
+                TRUNCATE import_run_package, import_run, product_price, product_attribute, bundle_product,
+                         package_bundle, product, bundle, package RESTART IDENTITY
                 """);
     }
 

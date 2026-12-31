@@ -33,6 +33,8 @@ import com.catalog_service.demo.catalog.model.CatalogPackage;
 import com.catalog_service.demo.catalog.model.CatalogProduct;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.ChargeType;
+import com.catalog_service.demo.catalog.model.ImportRun;
+import com.catalog_service.demo.catalog.model.ImportRunPackage;
 import com.catalog_service.demo.catalog.model.PackageBundle;
 import com.catalog_service.demo.catalog.model.PackageStatus;
 import com.catalog_service.demo.catalog.model.ProductAttribute;
@@ -96,8 +98,8 @@ class CatalogRepositoriesIntegrationTest {
     @BeforeEach
     void emptyCatalogTables() {
         jdbc.execute("""
-                TRUNCATE product_price, product_attribute, bundle_product, package_bundle,
-                         product, bundle, package RESTART IDENTITY
+                TRUNCATE import_run_package, import_run, product_price, product_attribute, bundle_product,
+                         package_bundle, product, bundle, package RESTART IDENTITY
                 """);
     }
 
@@ -110,7 +112,7 @@ class CatalogRepositoriesIntegrationTest {
                 .toList();
         assertThat(mapped).contains(CatalogPackage.class, CatalogBundle.class, CatalogProduct.class,
                 PackageBundle.class, BundleProduct.class, ProductAttribute.class, ProductPrice.class,
-                Product.class);
+                ImportRun.class, ImportRunPackage.class, Product.class);
     }
 
     @Test
