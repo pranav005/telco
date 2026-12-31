@@ -1056,17 +1056,30 @@ class PackageDefinitionsIntegrationTest {
         assertThat(count("product") + count("package")).isOne();
     }
 
-    // --- unknown fields (current behaviour, an open question) -------------------------------
+    // --- unknown fields ---------------------------------------------------------------------
 
     @Test
-    void unknownFieldsAreIgnoredLikeTheRestOfTheAdminApi() throws Exception {
-        apply(IPHONE, edit(SECTION_15_EXAMPLE, root -> {
+    void everyUnknownFieldIsRejectedWith400WithItsJsonPathAndNothingIsWritten() throws Exception {
+        apply(IPHONE, edit(FULL_IPHONE, root -> {
             root.put("comment", "draft for review");
             product(root, 0).put("colour", "Blue");
-            item(root, 1, 0).put("note", "default choice");
+            price(root, 2, 1).put("kind", "SALE");
+            bundle(root, 1).put("layout", "radio");
+            item(root, 1, 1).put("note", "default choice");
+            items(root, 2).addObject().put("bundleId", "BND_NESTED").put("name", "Nested").put("type", "SERVICE")
+                    .put("required", false).put("minSelect", 0).put("hidden", true)
+                    .putArray("items").addObject().put("productId", "SRV_X").put("label", "x");
         }))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.outcome").value("CREATED"));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.violations[*].rule").value(org.hamcrest.Matchers.everyItem(
+                        org.hamcrest.Matchers.is("UNKNOWN_FIELD"))))
+                .andExpect(jsonPath("$.violations[*].field").value(containsInAnyOrder("comment",
+                        "products[0].colour", "products[2].prices[1].kind", "bundles[1].layout",
+                        "bundles[1].items[1].note", "bundles[2].items[1].hidden",
+                        "bundles[2].items[1].items[0].label")));
+
+        assertNothingWritten();
     }
 
     // --- helpers ----------------------------------------------------------------------------

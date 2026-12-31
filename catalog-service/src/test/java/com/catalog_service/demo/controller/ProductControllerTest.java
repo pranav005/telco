@@ -46,6 +46,21 @@ class ProductControllerTest {
                 .andExpect(jsonPath("$.id").value(42));
     }
 
+    /** Rejecting unknown fields is scoped to the catalog admin API; this legacy endpoint keeps ignoring them. */
+    @Test
+    void unknownFieldsAreStillIgnoredOutsideTheAdminApi() throws Exception {
+        when(service.createProduct(any(ProductRequest.class)))
+                .thenReturn(new ProductResponse(42L, "Phone", new BigDecimal("199.99"), "DEVICE", "USD","NEW"));
+
+        mockMvc.perform(post("/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Phone","price":199.99,"type":"DEVICE","currency":"USD","status":"NEW",
+                                 "colour":"Blue"}
+                                """))
+                .andExpect(status().isCreated());
+    }
+
     @Test
     void emptyNameReturnsFieldError() throws Exception {
         mockMvc.perform(post("/products")

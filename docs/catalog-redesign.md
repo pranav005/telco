@@ -454,6 +454,12 @@ A package definition replaces the whole tree in one transaction, so the publish-
 never see a half-updated tree. Bundles and packages have no endpoints of their own: they are
 created through definitions.
 
+Every admin request body is read strictly: a field the request does not have, at any depth (a
+price, an attribute, a bundle, an item), is a `400` with rule `UNKNOWN_FIELD` and the field's JSON
+path in `field`, for example `kind` in a price request, whose kind the API infers. Every unknown
+field is listed, and they are reported on their own, before the other field checks. Only the
+admin API reads strictly; the other endpoints keep ignoring unknown fields.
+
 ## 9. Price versioning
 
 - **Two kinds of price.** A `REGULAR` price is the normal price; a `SALE` is a temporary price
@@ -752,7 +758,8 @@ between the checks and the writes.
 1. **Validate everything.** Nothing is committed unless the whole definition is valid: a new
    package's row may be inserted first to take the lock, and it is rolled back on any error.
    - `400`: malformed JSON, unknown `schemaVersion`, `packageId` in the body different from the
-     path, missing or invalid fields.
+     path, missing or invalid fields, unknown fields (`UNKNOWN_FIELD`, section 8: every one is
+     listed with its JSON path, before the other field checks).
    - `422`: references and rules: an item refers to an unknown product; a product or bundle
      appears twice; a price entry that will be inserted (a price of a product the definition
      creates) fails a check of `POST /admin/products/{productId}/prices`: section 8's PAYMENT
