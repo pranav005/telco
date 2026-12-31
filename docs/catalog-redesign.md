@@ -584,8 +584,10 @@ review on its own.
    dry run, the change report, idempotent re-apply, nested bundles, and the `import_run` and
    `import_run_package` audit tables (`V5__import_runs.sql`). Tests: a definition creates the
    iPhone package; re-applying it changes nothing and reports `UNCHANGED`, also after a later
-   version or `POST .../prices` closed one of its regular prices and during or after one of its
-   sales; an exported definition re-applies as `UNCHANGED`; every error kind is reported with its JSON
+   version or `POST .../prices` closed one of its dated regular prices and during or after one
+   of its sales; an undated regular entry is a `409 PRICE_CHANGE_ON_EXISTING_PRODUCT` once a
+   different regular price is in effect (the definition is then stale against the catalog); an
+   exported definition re-applies as `UNCHANGED`; every error kind is reported with its JSON
    path and nothing is written; ACTIVE and RETIRED packages are refused; a price entry that
    differs from an existing product's stored prices is a `409`; activate's rules come back as
    warnings.
@@ -699,12 +701,15 @@ between the checks and the writes.
      of one new product start at the same `validFrom`, so auto-close can't order them
      (`PRICE_OVERLAP`); two sale entries of one new product overlap (`SALE_OVERLAP`); a product
      has more than one regular entry without `validFrom`, or one combined with dated regular
-     entries (`MIXED_REGULAR_ENTRIES`). Price kinds and the insert order are in step 2.
-     Validation simulates the exact insert sequence of step 2, so these are all found during
-     validation, never as a database error at insert time, and a dry run reports the same
-     result. Entries for an existing
-     product are not checked this way; they are only matched against its stored versions
-     (step 2).
+     entries (`MIXED_REGULAR_ENTRIES`); any price entry, for a new or an existing product, has
+     `validTo` but no `validFrom` (`SALE_NEEDS_VALID_FROM`). Unlike the price API, where
+     `validFrom` defaults to now, a definition must re-apply as `UNCHANGED`, and a sale starting
+     at apply time would start at a different instant on every re-apply and never match its
+     stored version. Price kinds and the insert order are in step 2. Validation simulates the
+     exact insert sequence of step 2, so these are all found during validation, never as a
+     database error at insert time, and a dry run reports the same result. Apart from
+     `SALE_NEEDS_VALID_FROM`, entries for an existing product are not checked this way; they are
+     only matched against its stored versions (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
      the same ID already exists but differs (different name, type or attributes); a price entry
      for an existing product matches none of its stored versions under the matching rules in
@@ -727,7 +732,8 @@ between the checks and the writes.
      failure (`40001`), with a message to retry.
    - Price kinds, as in section 9 (price kinds): an entry **with** `validTo` is a **sale**, an
      entry **without** `validTo` is a **regular** price. An entry without `validFrom` is the
-     regular price, starting at apply time; a sale always has both dates. A product has at most
+     regular price, starting at apply time; a sale always has both dates
+     (`SALE_NEEDS_VALID_FROM` in step 1). A product has at most
      one regular entry without `validFrom`, and only if it has no dated regular entries
      (`MIXED_REGULAR_ENTRIES` in step 1); any number of sales may go with it.
    - Prices: a definition sets prices only for products it creates, and only these entries get
@@ -838,8 +844,9 @@ UNIQUE (import_run_id, package_id)
   earlier package in the same workbook counts as existing for later packages, under the same
   matching rules. Errors are reported with sheet, row and column. A `prices` row with
   `valid_to` is a sale and one without is a regular price, applied and matched exactly as in a
-  definition; the price checks of step 1 (including `PRICE_OVERLAP`, `SALE_OVERLAP` and
-  `MIXED_REGULAR_ENTRIES`) point at the `prices` sheet and row. Limits: 5 MB per file,
+  definition; the price checks of step 1 (including `PRICE_OVERLAP`, `SALE_OVERLAP`,
+  `MIXED_REGULAR_ENTRIES`, and `SALE_NEEDS_VALID_FROM` for a row with `valid_to` and an empty
+  `valid_from`) point at the `prices` sheet, row and column. Limits: 5 MB per file,
   10,000 rows per sheet.
 - `GET /admin/packages/{packageId}/export.xlsx`: the same template filled with an existing
   package, prices written as in `GET /admin/package-definitions/{packageId}`, so export and
