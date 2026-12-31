@@ -222,6 +222,7 @@ required           boolean     NOT NULL             -- must the customer pick fr
 min_select         int         NOT NULL CHECK (min_select >= 0)
 max_select         int                  CHECK (max_select IS NULL OR max_select >= min_select)
                                                     -- null = no upper limit
+CHECK (NOT required OR min_select >= 1)             -- a required bundle always needs a pick
 display_order      int         NOT NULL
 UNIQUE (package_id, bundle_id)                      -- a bundle appears once per package
 FOREIGN KEY (package_id, parent_bundle_id)
@@ -354,9 +355,9 @@ it. To see association rows with their package's status, join to `package` (or u
 |---|---|---|
 | S1 | The package has at least one top-level bundle. | activate |
 | S2 | Every bundle holds at least one item (a product or a child bundle), and at least `min_select` pickable items (active products, or child bundles that can be satisfied). | activate |
-| S3 | `0 ≤ min_select ≤ max_select`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
+| S3 | `0 ≤ min_select ≤ max_select`; a required bundle has `min_select ≥ 1`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
 | S4 | In a required bundle, the pre-selected direct items (its `DEFAULT` and `MANDATORY` products plus its required child bundles) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. | activate |
-| S5 | An optional bundle has no `DEFAULT` products (it is offered with nothing pre-selected; `MANDATORY` products are allowed and join the order when the customer takes the bundle). | activate |
+| S5 | An optional bundle has no `DEFAULT` products (it is offered with nothing pre-selected; `MANDATORY` products are allowed and join the order when the customer takes the bundle). In every bundle, the `MANDATORY` products number at most `max_select`, so an order that takes the bundle can hold them all. | activate |
 | S6 | Every PAYMENT product in the package has a price valid at activation time. | activate |
 | S7 | All prices in the package share one currency. | activate |
 | S8 | No cycles: following `parent_bundle_id` always reaches a top-level bundle. | activate |

@@ -261,8 +261,17 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
 
-        assertRejected(() -> insertPackageBundle(pkg, payment, null, true, -1, null, 1),
+        assertRejected(() -> insertPackageBundle(pkg, payment, null, false, -1, null, 1),
                 CHECK_VIOLATION, "chk_package_bundle_min_select");
+    }
+
+    @Test
+    void rejectsS3RequiredBundleWithMinSelectZero() {
+        String pkg = insertPackage("PKG_IPHONE_17_BLUE");
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+
+        assertRejected(() -> insertPackageBundle(pkg, payment, null, true, 0, 1, 1),
+                CHECK_VIOLATION, "chk_package_bundle_required_min_select");
     }
 
     @Test

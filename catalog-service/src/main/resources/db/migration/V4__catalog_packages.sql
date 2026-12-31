@@ -72,6 +72,8 @@ CREATE TABLE package_bundle (
         REFERENCES package_bundle (package_id, bundle_id) ON DELETE CASCADE,
     CONSTRAINT chk_package_bundle_min_select CHECK (min_select >= 0),
     CONSTRAINT chk_package_bundle_max_select CHECK (max_select IS NULL OR max_select >= min_select),
+    -- A required bundle always needs a pick.
+    CONSTRAINT chk_package_bundle_required_min_select CHECK (NOT required OR min_select >= 1),
     CONSTRAINT chk_package_bundle_not_own_parent
         CHECK (parent_bundle_id IS NULL OR parent_bundle_id <> bundle_id),
     -- Display order is unique among siblings, top-level bundles (null parent) included.
