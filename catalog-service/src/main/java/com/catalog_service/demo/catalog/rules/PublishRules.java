@@ -11,16 +11,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.catalog_service.demo.catalog.model.BundleType;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
+import com.catalog_service.demo.catalog.model.ProductSelection;
 import com.catalog_service.demo.catalog.rules.PackageStructure.BundleNode;
 import com.catalog_service.demo.catalog.rules.PackageStructure.PriceVersion;
 import com.catalog_service.demo.catalog.rules.PackageStructure.ProductNode;
 
 /**
  * The structural publish rules of docs/catalog-redesign.md, section 6, that {@code activate}
- * (step 5) is to enforce: S1, S2 and S4-S10. S3 is enforced by the database at all times, so stored rows cannot
- * break it and it is not checked here. Every broken rule is returned, grouped by rule in ID order,
+ * (step 5) is to enforce: S1, S2 and S4-S10. S3 is enforced by the database at all times, so stored
+ * rows cannot break it and it is not checked here. Bundle and product types are labels: apart from
+ * S6 (PAYMENT products are priced), no rule depends on them. Every broken rule is returned, grouped by rule in ID order,
  * so an admin can fix everything in one pass. A package definition reports the same list as
  * warnings while the package is still a draft (section 15).
  */
@@ -153,31 +154,47 @@ public final class PublishRules {
             return known;
         }
 
-        /** S4: exactly one top-level SPECIFICATION bundle, holding exactly one SPECIFICATION product. */
+        /**
+         * S4: a required bundle is always in the order (when its parent is), with nothing chosen by
+         * the customer, so its pre-selected direct items (DEFAULT and MANDATORY products and
+         * required child bundles) must already satisfy {@code min_select} and {@code max_select}.
+         * Bundles in a cycle are reported by S8 only.
+         */
         private void s4(List<RuleViolation> violations) {
-            List<BundleNode> specifications = topLevel().stream()
-                    .filter(bundle -> bundle.type() == BundleType.SPECIFICATION).toList();
-            if (specifications.size() != 1) {
-                violations.add(new RuleViolation("S4", null, null, "the package has " + specifications.size()
-                        + " top-level SPECIFICATION bundles; exactly one is required"));
-                return;
-            }
-            BundleNode specification = specifications.getFirst();
-            long specificationProducts = productsOf(specification).stream()
-                    .filter(product -> product.type() == CatalogProductType.SPECIFICATION).count();
-            if (specificationProducts != 1) {
-                violations.add(new RuleViolation("S4", specification.bundleId(), null, specification.bundleId()
-                        + " holds " + specificationProducts + " SPECIFICATION products; exactly one is required"));
+            for (BundleNode bundle : bundles.values()) {
+                if (!bundle.required() || !levels.containsKey(bundle.bundleId())) {
+                    continue;
+                }
+                long preselected = productsOf(bundle).stream().filter(product -> product.selection().preselected())
+                        .count() + childrenOf(bundle).stream().filter(BundleNode::required).count();
+                boolean tooFew = preselected < bundle.minSelect();
+                boolean tooMany = bundle.maxSelect() != null && preselected > bundle.maxSelect();
+                if (tooFew || tooMany) {
+                    violations.add(new RuleViolation("S4", bundle.bundleId(), null, "required bundle "
+                            + bundle.bundleId() + " pre-selects " + preselected + " items (DEFAULT and MANDATORY"
+                            + " products and required child bundles) but needs min_select " + bundle.minSelect()
+                            + (bundle.maxSelect() == null ? "" : " and max_select " + bundle.maxSelect())
+                            + ", so its pre-filled order would be invalid"));
+                }
             }
         }
 
-        /** S5: a PAYMENT bundle holds at least one PAYMENT product. */
+        /**
+         * S5: an optional bundle is offered with nothing pre-selected, so it has no DEFAULT
+         * product. MANDATORY products are allowed: they join the order when the customer takes the
+         * bundle.
+         */
         private void s5(List<RuleViolation> violations) {
             for (BundleNode bundle : bundles.values()) {
-                if (bundle.type() == BundleType.PAYMENT && productsOf(bundle).stream()
-                        .noneMatch(product -> product.type() == CatalogProductType.PAYMENT)) {
-                    violations.add(new RuleViolation("S5", bundle.bundleId(), null,
-                            "PAYMENT bundle " + bundle.bundleId() + " holds no PAYMENT product"));
+                if (bundle.required()) {
+                    continue;
+                }
+                for (ProductNode product : productsOf(bundle)) {
+                    if (product.selection() == ProductSelection.DEFAULT) {
+                        violations.add(new RuleViolation("S5", bundle.bundleId(), product.productId(), "optional"
+                                + " bundle " + bundle.bundleId() + " pre-selects DEFAULT product "
+                                + product.productId() + "; an optional bundle is offered with nothing pre-selected"));
+                    }
                 }
             }
         }

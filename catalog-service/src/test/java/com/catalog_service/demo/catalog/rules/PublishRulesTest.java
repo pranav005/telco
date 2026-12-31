@@ -3,6 +3,9 @@ package com.catalog_service.demo.catalog.rules;
 import static com.catalog_service.demo.catalog.model.BundleType.PAYMENT;
 import static com.catalog_service.demo.catalog.model.BundleType.SERVICE;
 import static com.catalog_service.demo.catalog.model.BundleType.SPECIFICATION;
+import static com.catalog_service.demo.catalog.model.ProductSelection.DEFAULT;
+import static com.catalog_service.demo.catalog.model.ProductSelection.MANDATORY;
+import static com.catalog_service.demo.catalog.model.ProductSelection.OPTIONAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import com.catalog_service.demo.catalog.model.BundleType;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.PriceKind;
+import com.catalog_service.demo.catalog.model.ProductSelection;
 import com.catalog_service.demo.catalog.rules.PackageStructure.BundleNode;
 import com.catalog_service.demo.catalog.rules.PackageStructure.PriceVersion;
 import com.catalog_service.demo.catalog.rules.PackageStructure.ProductNode;
@@ -24,7 +28,8 @@ import com.catalog_service.demo.catalog.rules.PackageStructure.ProductNode;
 /**
  * The publish rules S1-S10 (docs/catalog-redesign.md, section 6), one rule broken at a time on
  * otherwise valid fixtures: the iPhone example of section 4 and the nested example. S3 is
- * enforced by the database and is not checked here.
+ * enforced by the database and is not checked here. Bundle types are labels only: no rule depends
+ * on them.
  */
 class PublishRulesTest {
 
@@ -36,17 +41,21 @@ class PublishRulesTest {
     private final List<ProductNode> products = new ArrayList<>();
     private final Map<String, List<PriceVersion>> prices = new HashMap<>();
 
-    /** The iPhone example (section 4), every PAYMENT product priced in INR from before NOW. */
+    /**
+     * The iPhone example (section 4): the specification is MANDATORY, the 12-month plan is the
+     * DEFAULT of the required 1:1 payment options, and the optional insurance pre-selects
+     * nothing. Every PAYMENT product is priced in INR from before NOW.
+     */
     private void iphone() {
-        bundles.add(bundle("BND_IPHONE_17_BLUE_SPEC", SPECIFICATION, null, 1, 1, 1));
-        bundles.add(bundle("BND_PAYMENT_OPTIONS", PAYMENT, null, 1, 1, 2));
-        bundles.add(new BundleNode("BND_DEVICE_INSURANCE", SERVICE, null, false, 1, 1, 3));
-        product("BND_IPHONE_17_BLUE_SPEC", "SPEC_IPHONE_17_BLUE", CatalogProductType.SPECIFICATION, 1);
-        pricedPayment("BND_PAYMENT_OPTIONS", "PO_OTC_IPHONE_17", 1);
-        pricedPayment("BND_PAYMENT_OPTIONS", "PO_12_IPHONE_17", 2);
-        pricedPayment("BND_PAYMENT_OPTIONS", "PO_24_IPHONE_17", 3);
-        pricedPayment("BND_PAYMENT_OPTIONS", "PO_36_IPHONE_17", 4);
-        pricedPayment("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY_IP17", 1);
+        bundles.add(required("BND_IPHONE_17_BLUE_SPEC", SPECIFICATION, null, 1, 1, 1));
+        bundles.add(required("BND_PAYMENT_OPTIONS", PAYMENT, null, 1, 1, 2));
+        bundles.add(optional("BND_DEVICE_INSURANCE", SERVICE, null, 1, 1, 3));
+        product("BND_IPHONE_17_BLUE_SPEC", "SPEC_IPHONE_17_BLUE", CatalogProductType.SPECIFICATION, MANDATORY, 1);
+        pricedPayment("BND_PAYMENT_OPTIONS", "PO_OTC_IPHONE_17", OPTIONAL, 1);
+        pricedPayment("BND_PAYMENT_OPTIONS", "PO_12_IPHONE_17", DEFAULT, 2);
+        pricedPayment("BND_PAYMENT_OPTIONS", "PO_24_IPHONE_17", OPTIONAL, 3);
+        pricedPayment("BND_PAYMENT_OPTIONS", "PO_36_IPHONE_17", OPTIONAL, 4);
+        pricedPayment("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY_IP17", OPTIONAL, 1);
     }
 
     @Test
@@ -58,28 +67,36 @@ class PublishRulesTest {
 
     @Test
     void nestedExamplePassesEveryRule() {
-        bundles.add(bundle("BND_SPEC", SPECIFICATION, null, 1, 1, 1));
-        product("BND_SPEC", "SPEC_X", CatalogProductType.SPECIFICATION, 1);
-        bundles.add(new BundleNode("BND_PROTECTION", SERVICE, null, false, 1, null, 2));
-        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, 1);
-        bundles.add(new BundleNode("BND_DEVICE_INSURANCE", SERVICE, "BND_PROTECTION", false, 1, 1, 2));
-        pricedPayment("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY", 1);
-        bundles.add(bundle("BND_PAYMENT_OPTIONS", PAYMENT, null, 1, 1, 3));
-        pricedPayment("BND_PAYMENT_OPTIONS", "PO_OTC", 1);
+        bundles.add(required("BND_SPEC", SPECIFICATION, null, 1, 1, 1));
+        product("BND_SPEC", "SPEC_X", CatalogProductType.SPECIFICATION, MANDATORY, 1);
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 1, null, 2));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(optional("BND_DEVICE_INSURANCE", SERVICE, "BND_PROTECTION", 1, 1, 2));
+        pricedPayment("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY", OPTIONAL, 1);
+        bundles.add(required("BND_PAYMENT_OPTIONS", PAYMENT, null, 1, 1, 3));
+        pricedPayment("BND_PAYMENT_OPTIONS", "PO_OTC", DEFAULT, 1);
+
+        assertThat(check()).isEmpty();
+    }
+
+    /** With S4 and S5 no longer about types, a package needs neither a specification nor a payment bundle. */
+    @Test
+    void aPackageOfOneServiceBundlePassesEveryRule() {
+        bundles.add(required("BND_CARE", SERVICE, null, 1, 1, 1));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, MANDATORY, 1);
 
         assertThat(check()).isEmpty();
     }
 
     @Test
     void s1FailsWhenThePackageHasNoTopLevelBundle() {
-        // With no bundle at all there is no SPECIFICATION bundle either, so S4 fails too.
-        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S1", "S4");
+        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S1");
     }
 
     @Test
     void s2FailsWhenABundleHoldsNoItem() {
         iphone();
-        bundles.add(new BundleNode("BND_EMPTY", SERVICE, null, false, 0, null, 4));
+        bundles.add(optional("BND_EMPTY", SERVICE, null, 0, null, 4));
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S2");
@@ -90,21 +107,32 @@ class PublishRulesTest {
     @Test
     void s2FailsWhenABundleHoldsFewerPickableItemsThanMinSelect() {
         iphone();
-        replaceBundle(bundle("BND_PAYMENT_OPTIONS", PAYMENT, null, 5, null, 2));
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 2, null, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S2");
-            assertThat(violation.bundleId()).isEqualTo("BND_PAYMENT_OPTIONS");
+            assertThat(violation.bundleId()).isEqualTo("BND_PROTECTION");
         });
+    }
+
+    @Test
+    void s2CountsProductsOfEverySelectionAsPickable() {
+        iphone();
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 2, null, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        product("BND_PROTECTION", "SRV_CARE", CatalogProductType.SERVICE, MANDATORY, 2);
+
+        assertThat(check()).isEmpty();
     }
 
     @Test
     void s2CountsAChildBundleThatCanBeSatisfiedAsAPickableItem() {
         iphone();
-        bundles.add(new BundleNode("BND_PROTECTION", SERVICE, null, false, 2, null, 4));
-        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, 1);
-        bundles.add(new BundleNode("BND_CARE", SERVICE, "BND_PROTECTION", false, 1, 1, 2));
-        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, 1);
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 2, null, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(optional("BND_CARE", SERVICE, "BND_PROTECTION", 1, 1, 2));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, OPTIONAL, 1);
 
         assertThat(check()).isEmpty();
     }
@@ -112,10 +140,10 @@ class PublishRulesTest {
     @Test
     void s2DoesNotCountAChildBundleThatCannotBeSatisfied() {
         iphone();
-        bundles.add(new BundleNode("BND_PROTECTION", SERVICE, null, false, 2, null, 4));
-        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, 1);
-        bundles.add(new BundleNode("BND_CARE", SERVICE, "BND_PROTECTION", false, 2, null, 2));
-        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, 1);
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 2, null, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(optional("BND_CARE", SERVICE, "BND_PROTECTION", 2, null, 2));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, OPTIONAL, 1);
 
         assertThat(check()).extracting(RuleViolation::rule, RuleViolation::bundleId).containsExactly(
                 tuple("S2", "BND_PROTECTION"),
@@ -127,7 +155,7 @@ class PublishRulesTest {
         iphone();
         products.removeIf(node -> node.productId().equals("PO_INS_MONTHLY_IP17"));
         products.add(new ProductNode("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY_IP17", CatalogProductType.PAYMENT,
-                false, 1));
+                OPTIONAL, false, 1));
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S2");
@@ -136,56 +164,92 @@ class PublishRulesTest {
     }
 
     @Test
-    void s4FailsWithoutATopLevelSpecificationBundle() {
+    void s4FailsWhenARequiredBundlePreselectsFewerItemsThanMinSelect() {
         iphone();
-        bundles.removeIf(node -> node.bundleId().equals("BND_IPHONE_17_BLUE_SPEC"));
-        products.removeIf(node -> node.bundleId().equals("BND_IPHONE_17_BLUE_SPEC"));
-
-        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S4");
-    }
-
-    @Test
-    void s4FailsWithTwoTopLevelSpecificationBundles() {
-        iphone();
-        bundles.add(bundle("BND_SECOND_SPEC", SPECIFICATION, null, 1, 1, 4));
-        product("BND_SECOND_SPEC", "SPEC_SECOND", CatalogProductType.SPECIFICATION, 1);
-
-        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S4");
-    }
-
-    @Test
-    void s4FailsWhenTheSpecificationBundleHoldsTwoSpecificationProducts() {
-        iphone();
-        product("BND_IPHONE_17_BLUE_SPEC", "SPEC_SECOND", CatalogProductType.SPECIFICATION, 2);
+        setSelection("PO_12_IPHONE_17", OPTIONAL);
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S4");
-            assertThat(violation.bundleId()).isEqualTo("BND_IPHONE_17_BLUE_SPEC");
+            assertThat(violation.bundleId()).isEqualTo("BND_PAYMENT_OPTIONS");
         });
     }
 
     @Test
-    void s4FailsWhenTheSpecificationBundleHoldsNoSpecificationProduct() {
+    void s4FailsWhenARequiredBundlePreselectsMoreItemsThanMaxSelect() {
         iphone();
-        products.removeIf(node -> node.bundleId().equals("BND_IPHONE_17_BLUE_SPEC"));
-        product("BND_IPHONE_17_BLUE_SPEC", "SRV_NOT_A_SPEC", CatalogProductType.SERVICE, 1);
+        setSelection("PO_24_IPHONE_17", MANDATORY);
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S4");
-            assertThat(violation.bundleId()).isEqualTo("BND_IPHONE_17_BLUE_SPEC");
+            assertThat(violation.bundleId()).isEqualTo("BND_PAYMENT_OPTIONS");
+            assertThat(violation.message()).contains("2", "max_select 1");
         });
     }
 
     @Test
-    void s5FailsWhenAPaymentBundleHoldsNoPaymentProduct() {
+    void s4AcceptsARequiredBundleWithoutAnUpperLimit() {
         iphone();
-        bundles.add(bundle("BND_MORE_PAYMENT", PAYMENT, null, 1, 1, 4));
-        product("BND_MORE_PAYMENT", "SRV_FREE", CatalogProductType.SERVICE, 1);
+        bundles.add(required("BND_EXTRAS", SERVICE, null, 1, null, 4));
+        product("BND_EXTRAS", "SRV_CASE", CatalogProductType.SERVICE, DEFAULT, 1);
+        product("BND_EXTRAS", "SRV_CHARGER", CatalogProductType.SERVICE, MANDATORY, 2);
+        product("BND_EXTRAS", "SRV_FILM", CatalogProductType.SERVICE, OPTIONAL, 3);
+
+        assertThat(check()).isEmpty();
+    }
+
+    @Test
+    void s4CountsARequiredChildBundleAsPreselected() {
+        iphone();
+        bundles.add(required("BND_PROTECTION", SERVICE, null, 1, 1, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(required("BND_CARE", SERVICE, "BND_PROTECTION", 1, 1, 2));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, MANDATORY, 1);
+
+        assertThat(check()).isEmpty();
+    }
+
+    @Test
+    void s4DoesNotCountAnOptionalChildBundleAsPreselected() {
+        iphone();
+        bundles.add(required("BND_PROTECTION", SERVICE, null, 1, 1, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(optional("BND_CARE", SERVICE, "BND_PROTECTION", 1, 1, 2));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, OPTIONAL, 1);
+
+        assertThat(check()).singleElement().satisfies(violation -> {
+            assertThat(violation.rule()).isEqualTo("S4");
+            assertThat(violation.bundleId()).isEqualTo("BND_PROTECTION");
+        });
+    }
+
+    @Test
+    void s4DoesNotApplyToAnOptionalBundle() {
+        iphone();
+        // Offered with nothing pre-selected: its cardinality applies only once the customer takes it.
+        replaceBundle(optional("BND_DEVICE_INSURANCE", SERVICE, null, 1, 1, 3));
+
+        assertThat(check()).isEmpty();
+    }
+
+    @Test
+    void s5FailsWhenAnOptionalBundleHasADefaultProduct() {
+        iphone();
+        setSelection("PO_INS_MONTHLY_IP17", DEFAULT);
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S5");
-            assertThat(violation.bundleId()).isEqualTo("BND_MORE_PAYMENT");
+            assertThat(violation.bundleId()).isEqualTo("BND_DEVICE_INSURANCE");
+            assertThat(violation.productId()).isEqualTo("PO_INS_MONTHLY_IP17");
         });
+    }
+
+    @Test
+    void s5AllowsAMandatoryProductInAnOptionalBundle() {
+        iphone();
+        // Taking the insurance brings this product along; until then nothing is pre-selected.
+        setSelection("PO_INS_MONTHLY_IP17", MANDATORY);
+
+        assertThat(check()).isEmpty();
     }
 
     @Test
@@ -243,10 +307,10 @@ class PublishRulesTest {
     @Test
     void s8FailsWhenParentBundlesFormACycle() {
         iphone();
-        bundles.add(new BundleNode("BND_A", SERVICE, "BND_B", false, 0, null, 1));
-        bundles.add(new BundleNode("BND_B", SERVICE, "BND_A", false, 0, null, 1));
-        product("BND_A", "SRV_A", CatalogProductType.SERVICE, 2);
-        product("BND_B", "SRV_B", CatalogProductType.SERVICE, 2);
+        bundles.add(optional("BND_A", SERVICE, "BND_B", 0, null, 1));
+        bundles.add(optional("BND_B", SERVICE, "BND_A", 0, null, 1));
+        product("BND_A", "SRV_A", CatalogProductType.SERVICE, OPTIONAL, 2);
+        product("BND_B", "SRV_B", CatalogProductType.SERVICE, OPTIONAL, 2);
 
         assertThat(check()).extracting(RuleViolation::rule, RuleViolation::bundleId).containsExactly(
                 tuple("S8", "BND_A"),
@@ -275,10 +339,10 @@ class PublishRulesTest {
     @Test
     void s10FailsWhenAProductAndAChildBundleOfOneBundleShareADisplayOrder() {
         iphone();
-        bundles.add(new BundleNode("BND_PROTECTION", SERVICE, null, false, 1, null, 4));
-        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, 1);
-        bundles.add(new BundleNode("BND_CARE", SERVICE, "BND_PROTECTION", false, 1, 1, 1));
-        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, 1);
+        bundles.add(optional("BND_PROTECTION", SERVICE, null, 1, null, 4));
+        product("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", CatalogProductType.SERVICE, OPTIONAL, 1);
+        bundles.add(optional("BND_CARE", SERVICE, "BND_PROTECTION", 1, 1, 1));
+        product("BND_CARE", "SRV_CARE", CatalogProductType.SERVICE, OPTIONAL, 1);
 
         assertThat(check()).singleElement().satisfies(violation -> {
             assertThat(violation.rule()).isEqualTo("S10");
@@ -289,21 +353,22 @@ class PublishRulesTest {
     @Test
     void everyBrokenRuleIsReportedTogether() {
         iphone();
-        bundles.add(new BundleNode("BND_EMPTY", SERVICE, null, false, 0, null, 4));
-        prices.remove("PO_12_IPHONE_17");
-        prices.put("PO_24_IPHONE_17", List.of(new PriceVersion(PriceKind.REGULAR, "USD", EARLIER, null)));
-        product("BND_IPHONE_17_BLUE_SPEC", "SPEC_SECOND", CatalogProductType.SPECIFICATION, 2);
+        bundles.add(optional("BND_EMPTY", SERVICE, null, 0, null, 4));
+        setSelection("PO_12_IPHONE_17", OPTIONAL);
+        setSelection("PO_INS_MONTHLY_IP17", DEFAULT);
+        prices.remove("PO_24_IPHONE_17");
+        prices.put("PO_36_IPHONE_17", List.of(new PriceVersion(PriceKind.REGULAR, "USD", EARLIER, null)));
 
-        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S2", "S4", "S6", "S7");
+        assertThat(check()).extracting(RuleViolation::rule).containsExactly("S2", "S4", "S5", "S6", "S7");
     }
 
-    /** A chain of SERVICE bundles below BND_DEVICE_INSURANCE's sibling, the deepest at {@code levels}. */
+    /** A chain of optional SERVICE bundles below the top level, the deepest at {@code levels}. */
     private void nestedChain(int levels) {
         String parent = null;
         for (int level = 1; level <= levels; level++) {
             String id = "BND_LEVEL_" + level;
-            bundles.add(new BundleNode(id, SERVICE, parent, false, 0, null, parent == null ? 4 : 2));
-            product(id, "SRV_LEVEL_" + level, CatalogProductType.SERVICE, 1);
+            bundles.add(optional(id, SERVICE, parent, 0, null, parent == null ? 4 : 2));
+            product(id, "SRV_LEVEL_" + level, CatalogProductType.SERVICE, OPTIONAL, 1);
             parent = id;
         }
     }
@@ -316,17 +381,30 @@ class PublishRulesTest {
         bundles.replaceAll(node -> node.bundleId().equals(replacement.bundleId()) ? replacement : node);
     }
 
-    private static BundleNode bundle(String bundleId, BundleType type, String parent, int min, Integer max,
+    private void setSelection(String productId, ProductSelection selection) {
+        products.replaceAll(node -> node.productId().equals(productId)
+                ? new ProductNode(node.bundleId(), node.productId(), node.type(), selection, node.active(),
+                        node.displayOrder())
+                : node);
+    }
+
+    private static BundleNode required(String bundleId, BundleType type, String parent, int min, Integer max,
             int order) {
         return new BundleNode(bundleId, type, parent, true, min, max, order);
     }
 
-    private void product(String bundleId, String productId, CatalogProductType type, int order) {
-        products.add(new ProductNode(bundleId, productId, type, true, order));
+    private static BundleNode optional(String bundleId, BundleType type, String parent, int min, Integer max,
+            int order) {
+        return new BundleNode(bundleId, type, parent, false, min, max, order);
     }
 
-    private void pricedPayment(String bundleId, String productId, int order) {
-        product(bundleId, productId, CatalogProductType.PAYMENT, order);
+    private void product(String bundleId, String productId, CatalogProductType type, ProductSelection selection,
+            int order) {
+        products.add(new ProductNode(bundleId, productId, type, selection, true, order));
+    }
+
+    private void pricedPayment(String bundleId, String productId, ProductSelection selection, int order) {
+        product(bundleId, productId, CatalogProductType.PAYMENT, selection, order);
         prices.put(productId, List.of(new PriceVersion(PriceKind.REGULAR, "INR", EARLIER, null)));
     }
 }

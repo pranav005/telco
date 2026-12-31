@@ -21,7 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
  * (docs/catalog-redesign.md, section 15). Canonical means that two definitions describing the same
  * package hash alike however their JSON was written: whitespace and field order do not count,
  * {@code products} is sorted by business ID, attributes by name, price entries by their fields,
- * amounts carry two decimals, and omitted lists equal empty ones. Bundles and items keep their
+ * amounts carry two decimals, omitted lists equal empty ones, and an omitted selection equals
+ * OPTIONAL. Bundles and items keep their
  * order, because an item's position is its display order.
  */
 final class DefinitionHash {
@@ -74,7 +75,10 @@ final class DefinitionHash {
 
     private static BundleDefinition canonical(BundleDefinition bundle) {
         List<DefinitionItem> items = bundle.itemsOrEmpty().stream()
-                .map(item -> item instanceof BundleDefinition nested ? canonical(nested) : item)
+                .<DefinitionItem>map(item -> switch (item) {
+                    case BundleDefinition nested -> canonical(nested);
+                    case ProductItem product -> new ProductItem(product.productId(), product.selectionOrDefault());
+                })
                 .toList();
         return new BundleDefinition(bundle.bundleId(), bundle.name(), bundle.type(), bundle.required(),
                 bundle.minSelect(), bundle.maxSelect(), items);

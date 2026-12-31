@@ -101,7 +101,7 @@ class PackageDefinitionsIntegrationTest {
               "bundles": [
                 { "bundleId": "BND_IPHONE_17_BLUE_SPEC", "name": "Specification", "type": "SPECIFICATION",
                   "required": true, "minSelect": 1, "maxSelect": 1,
-                  "items": [ { "productId": "SPEC_IPHONE_17_BLUE" } ] },
+                  "items": [ { "productId": "SPEC_IPHONE_17_BLUE", "selection": "MANDATORY" } ] },
                 { "bundleId": "BND_PAYMENT_OPTIONS", "name": "Payment options", "type": "PAYMENT",
                   "required": true, "minSelect": 1, "maxSelect": 1,
                   "items": [ { "productId": "PO_12_IPHONE_17" } ] } ] }
@@ -135,10 +135,11 @@ class PackageDefinitionsIntegrationTest {
               "bundles": [
                 { "bundleId": "BND_IPHONE_17_BLUE_SPEC", "name": "Specification", "type": "SPECIFICATION",
                   "required": true, "minSelect": 1, "maxSelect": 1,
-                  "items": [ { "productId": "SPEC_IPHONE_17_BLUE" } ] },
+                  "items": [ { "productId": "SPEC_IPHONE_17_BLUE", "selection": "MANDATORY" } ] },
                 { "bundleId": "BND_PAYMENT_OPTIONS", "name": "Payment options", "type": "PAYMENT",
                   "required": true, "minSelect": 1, "maxSelect": 1,
-                  "items": [ { "productId": "PO_OTC_IPHONE_17" }, { "productId": "PO_12_IPHONE_17" },
+                  "items": [ { "productId": "PO_OTC_IPHONE_17" },
+                             { "productId": "PO_12_IPHONE_17", "selection": "DEFAULT" },
                              { "productId": "PO_24_IPHONE_17" } ] },
                 { "bundleId": "BND_DEVICE_INSURANCE", "name": "Device insurance", "type": "SERVICE",
                   "required": false, "minSelect": 1, "maxSelect": 1,
@@ -157,7 +158,8 @@ class PackageDefinitionsIntegrationTest {
                   "prices": [ { "chargeType": "ONE_TIME", "amount": 999.00, "currency": "INR" } ] } ],
               "bundles": [
                 { "bundleId": "BND_EXAMPLE_SPEC", "name": "Specification", "type": "SPECIFICATION",
-                  "required": true, "minSelect": 1, "maxSelect": 1, "items": [ { "productId": "SPEC_EXAMPLE" } ] },
+                  "required": true, "minSelect": 1, "maxSelect": 1,
+                  "items": [ { "productId": "SPEC_EXAMPLE", "selection": "MANDATORY" } ] },
                 { "bundleId": "BND_PROTECTION", "name": "Protection", "type": "SERVICE",
                   "required": false, "minSelect": 1,
                   "items": [ { "productId": "SRV_SCREEN_REPLACEMENT" },
@@ -166,7 +168,7 @@ class PackageDefinitionsIntegrationTest {
                                "items": [ { "productId": "PO_INS_MONTHLY" } ] } ] },
                 { "bundleId": "BND_PAYMENT_OPTIONS_EXAMPLE", "name": "Payment options", "type": "PAYMENT",
                   "required": true, "minSelect": 1, "maxSelect": 1,
-                  "items": [ { "productId": "PO_OTC_EXAMPLE" } ] } ] }
+                  "items": [ { "productId": "PO_OTC_EXAMPLE", "selection": "DEFAULT" } ] } ] }
             """;
 
     @Container
@@ -217,7 +219,10 @@ class PackageDefinitionsIntegrationTest {
                 .andExpect(jsonPath("$.reused.bundles", hasSize(0)))
                 .andExpect(jsonPath("$.replaced.name").value(false))
                 .andExpect(jsonPath("$.replaced.tree").value(false))
-                .andExpect(jsonPath("$.warnings", hasSize(0)));
+                // Its only plan is OPTIONAL, so the required 1:1 payment options pre-select nothing.
+                .andExpect(jsonPath("$.warnings", hasSize(1)))
+                .andExpect(jsonPath("$.warnings[0].rule").value("S4"))
+                .andExpect(jsonPath("$.warnings[0].field").value("bundles[1]"));
 
         assertThat(jdbc.queryForMap("SELECT name, status, activated_at FROM package WHERE package_id = ?", IPHONE))
                 .containsEntry("name", "iPhone 17 Blue").containsEntry("status", "DRAFT")
@@ -229,8 +234,8 @@ class PackageDefinitionsIntegrationTest {
                 "BND_IPHONE_17_BLUE_SPEC parent=null required=true min=1 max=1 order=1",
                 "BND_PAYMENT_OPTIONS parent=null required=true min=1 max=1 order=2");
         assertThat(bundleProductRows(IPHONE)).containsExactly(
-                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1",
-                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1");
+                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1 MANDATORY",
+                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1 OPTIONAL");
         assertThat(jdbc.queryForList(
                 "SELECT product_id || ':' || name || ':' || product_type || ':' || is_active FROM product ORDER BY product_id",
                 String.class)).containsExactly("PO_12_IPHONE_17:12 monthly payments:PAYMENT:true",
@@ -274,11 +279,11 @@ class PackageDefinitionsIntegrationTest {
                 "BND_PAYMENT_OPTIONS parent=null required=true min=1 max=1 order=2",
                 "BND_DEVICE_INSURANCE parent=null required=false min=1 max=1 order=3");
         assertThat(bundleProductRows(IPHONE)).containsExactly(
-                "BND_DEVICE_INSURANCE PO_INS_MONTHLY_IP17 order=1",
-                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1",
-                "BND_PAYMENT_OPTIONS PO_OTC_IPHONE_17 order=1",
-                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=2",
-                "BND_PAYMENT_OPTIONS PO_24_IPHONE_17 order=3");
+                "BND_DEVICE_INSURANCE PO_INS_MONTHLY_IP17 order=1 OPTIONAL",
+                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1 MANDATORY",
+                "BND_PAYMENT_OPTIONS PO_OTC_IPHONE_17 order=1 OPTIONAL",
+                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=2 DEFAULT",
+                "BND_PAYMENT_OPTIONS PO_24_IPHONE_17 order=3 OPTIONAL");
     }
 
     @Test
@@ -294,8 +299,8 @@ class PackageDefinitionsIntegrationTest {
                 "BND_DEVICE_INSURANCE parent=BND_PROTECTION required=false min=1 max=1 order=2",
                 "BND_PAYMENT_OPTIONS_EXAMPLE parent=null required=true min=1 max=1 order=3");
         // The product and the nested bundle of BND_PROTECTION share one display sequence (S10).
-        assertThat(bundleProductRows("PKG_EXAMPLE")).contains("BND_PROTECTION SRV_SCREEN_REPLACEMENT order=1",
-                "BND_DEVICE_INSURANCE PO_INS_MONTHLY order=1");
+        assertThat(bundleProductRows("PKG_EXAMPLE")).contains("BND_PROTECTION SRV_SCREEN_REPLACEMENT order=1 OPTIONAL",
+                "BND_DEVICE_INSURANCE PO_INS_MONTHLY order=1 OPTIONAL");
 
         get("PKG_EXAMPLE")
                 .andExpect(status().isOk())
@@ -323,13 +328,13 @@ class PackageDefinitionsIntegrationTest {
                   "bundles": [
                     { "bundleId": "BND_IPHONE_17_BLACK_SPEC", "name": "Specification", "type": "SPECIFICATION",
                       "required": true, "minSelect": 1, "maxSelect": 1,
-                      "items": [ { "productId": "SPEC_IPHONE_17_BLACK" } ] },
+                      "items": [ { "productId": "SPEC_IPHONE_17_BLACK", "selection": "MANDATORY" } ] },
                     { "bundleId": "BND_DEVICE_INSURANCE", "name": "Device insurance", "type": "SERVICE",
                       "required": true, "minSelect": 0, "maxSelect": 1,
                       "items": [ { "productId": "PO_INS_MONTHLY_IP17" } ] },
                     { "bundleId": "BND_PAYMENT_OPTIONS_BLACK", "name": "Payment options", "type": "PAYMENT",
                       "required": true, "minSelect": 1, "maxSelect": 1,
-                      "items": [ { "productId": "PO_12_IPHONE_17" } ] } ] }
+                      "items": [ { "productId": "PO_12_IPHONE_17", "selection": "DEFAULT" } ] } ] }
                 """;
 
         apply("PKG_IPHONE_17_BLACK", black)
@@ -505,9 +510,9 @@ class PackageDefinitionsIntegrationTest {
                 "BND_IPHONE_17_BLUE_SPEC parent=null required=true min=1 max=1 order=1",
                 "BND_PAYMENT_OPTIONS parent=null required=true min=1 max=1 order=2");
         assertThat(bundleProductRows(IPHONE)).containsExactly(
-                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1",
-                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1",
-                "BND_PAYMENT_OPTIONS PO_OTC_IPHONE_17 order=2");
+                "BND_IPHONE_17_BLUE_SPEC SPEC_IPHONE_17_BLUE order=1 MANDATORY",
+                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=1 DEFAULT",
+                "BND_PAYMENT_OPTIONS PO_OTC_IPHONE_17 order=2 OPTIONAL");
         // Products, bundles, attributes and prices are shared catalog items and are never deleted.
         assertThat(count("product")).isEqualTo(5);
         assertThat(count("bundle")).isEqualTo(3);
@@ -636,20 +641,77 @@ class PackageDefinitionsIntegrationTest {
 
     @Test
     void warningsListThePublishRulesActivateWouldRejectAndTheDraftIsStillCreated() throws Exception {
-        String incomplete = edit(SECTION_15_EXAMPLE, root -> {
-            ((ArrayNode) root.get("bundles")).remove(0);   // no specification bundle: S4
-            ((ArrayNode) root.get("products")).remove(0);
-            ((ObjectNode) root.get("products").get(0)).remove("prices");   // unpriced PAYMENT product: S6
-        });
+        String incomplete = edit(SECTION_15_EXAMPLE, root ->
+                product(root, 1).remove("prices"));   // an unpriced PAYMENT product: S6
 
         apply(IPHONE, incomplete)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("CREATED"))
                 .andExpect(jsonPath("$.warnings[*].rule").value(contains("S4", "S6")))
-                .andExpect(jsonPath("$.warnings[1].field").value("bundles[0].items[0]"));
+                .andExpect(jsonPath("$.warnings[0].field").value("bundles[1]"))
+                .andExpect(jsonPath("$.warnings[1].field").value("bundles[1].items[0]"));
 
         assertThat(jdbc.queryForObject("SELECT status FROM package WHERE package_id = ?", String.class, IPHONE))
                 .isEqualTo("DRAFT");
+    }
+
+    @Test
+    void aDefaultProductInAnOptionalBundleWarnsS5() throws Exception {
+        String defaultInsurance = edit(FULL_IPHONE, root -> item(root, 2, 0).put("selection", "DEFAULT"));
+
+        apply(IPHONE, defaultInsurance)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.warnings", hasSize(1)))
+                .andExpect(jsonPath("$.warnings[0].rule").value("S5"))
+                .andExpect(jsonPath("$.warnings[0].field").value("bundles[2].items[0]"));
+    }
+
+    @Test
+    void aRequiredBundleWithTooManyPreselectedProductsWarnsS4() throws Exception {
+        String twoDefaults = edit(FULL_IPHONE, root -> item(root, 1, 2).put("selection", "MANDATORY"));
+
+        apply(IPHONE, twoDefaults)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.warnings", hasSize(1)))
+                .andExpect(jsonPath("$.warnings[0].rule").value("S4"))
+                .andExpect(jsonPath("$.warnings[0].field").value("bundles[1]"));
+    }
+
+    @Test
+    void changingAProductsSelectionReplacesTheTreeAndExportShowsIt() throws Exception {
+        apply(IPHONE, FULL_IPHONE).andExpect(status().isOk());
+        String otcByDefault = edit(FULL_IPHONE, root -> {
+            item(root, 1, 0).put("selection", "DEFAULT");
+            item(root, 1, 1).remove("selection");
+        });
+
+        apply(IPHONE, otcByDefault)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("REPLACED"))
+                .andExpect(jsonPath("$.replaced.name").value(false))
+                .andExpect(jsonPath("$.replaced.tree").value(true))
+                .andExpect(jsonPath("$.warnings", hasSize(0)));
+
+        assertThat(bundleProductRows(IPHONE)).contains("BND_PAYMENT_OPTIONS PO_OTC_IPHONE_17 order=1 DEFAULT",
+                "BND_PAYMENT_OPTIONS PO_12_IPHONE_17 order=2 OPTIONAL");
+        get(IPHONE)
+                .andExpect(jsonPath("$.bundles[0].items[0].selection").value("MANDATORY"))
+                .andExpect(jsonPath("$.bundles[1].items[*].selection").value(contains("DEFAULT", "OPTIONAL",
+                        "OPTIONAL")));
+        apply(IPHONE, otcByDefault).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UNCHANGED"));
+    }
+
+    @Test
+    void anOmittedSelectionIsOptionalAndHashesLikeAnExplicitOne() throws Exception {
+        apply(IPHONE, SECTION_15_EXAMPLE).andExpect(status().isOk());
+
+        apply(IPHONE, edit(SECTION_15_EXAMPLE, root -> item(root, 1, 0).put("selection", "OPTIONAL")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("UNCHANGED"));
+
+        List<String> hashes = jdbc.queryForList("SELECT definition_hash FROM import_run_package ORDER BY id",
+                String.class);
+        assertThat(hashes.get(1)).isEqualTo(hashes.get(0));
     }
 
     @Test
@@ -723,6 +785,8 @@ class PackageDefinitionsIntegrationTest {
                         "INVALID_FIELD", "bundles[1].required"),
                 malformed("blank item productId", root -> item(root, 1, 0).put("productId", ""),
                         "INVALID_FIELD", "bundles[1].items[0].productId"),
+                malformed("unknown selection", root -> item(root, 1, 0).put("selection", "PRESELECTED"),
+                        "INVALID_FIELD", "bundles[1].items[0].selection"),
                 malformed("nested bundle without a name", root -> ((ArrayNode) bundle(root, 1).get("items"))
                         .addObject().put("bundleId", "BND_NESTED").put("type", "SERVICE").put("required", false)
                         .put("minSelect", 0), "INVALID_FIELD", "bundles[1].items[1].name"),
@@ -1104,10 +1168,10 @@ class PackageDefinitionsIntegrationTest {
 
     private List<String> bundleProductRows(String packageId) {
         return jdbc.query("""
-                SELECT bundle_id, product_id, display_order FROM bundle_product
+                SELECT bundle_id, product_id, display_order, selection FROM bundle_product
                 WHERE package_id = ? ORDER BY bundle_id, display_order
                 """, (rs, i) -> rs.getString("bundle_id") + " " + rs.getString("product_id") + " order="
-                + rs.getInt("display_order"), packageId);
+                + rs.getInt("display_order") + " " + rs.getString("selection"), packageId);
     }
 
     private record PriceRow(String kind, BigDecimal amount, Instant validFrom, Instant validTo) {

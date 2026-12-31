@@ -7,6 +7,7 @@ import java.util.Map;
 import com.catalog_service.demo.catalog.model.BundleType;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.PriceKind;
+import com.catalog_service.demo.catalog.model.ProductSelection;
 
 /**
  * A package's tree as flat rows, the way it is stored (docs/catalog-redesign.md, section 5): one
@@ -32,9 +33,12 @@ public record PackageStructure(List<BundleNode> bundles, List<ProductNode> produ
             int minSelect, Integer maxSelect, int displayOrder) {
     }
 
-    /** A product placed in one bundle of the package: its {@code bundle_product} row and its product's type. */
-    public record ProductNode(String bundleId, String productId, CatalogProductType type, boolean active,
-            int displayOrder) {
+    /**
+     * A product placed in one bundle of the package: its {@code bundle_product} row (with how the
+     * product is offered there) and its product's type.
+     */
+    public record ProductNode(String bundleId, String productId, CatalogProductType type,
+            ProductSelection selection, boolean active, int displayOrder) {
     }
 
     /** The parts of a stored price version the rules read. {@code validTo} null means open-ended. */

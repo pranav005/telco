@@ -26,6 +26,7 @@ import com.catalog_service.demo.catalog.model.PackageBundle;
 import com.catalog_service.demo.catalog.model.PackageStatus;
 import com.catalog_service.demo.catalog.model.PriceKind;
 import com.catalog_service.demo.catalog.model.ProductPrice;
+import com.catalog_service.demo.catalog.model.ProductSelection;
 import com.catalog_service.demo.catalog.rules.PackageStructure;
 import com.catalog_service.demo.catalog.rules.PackageStructure.BundleNode;
 import com.catalog_service.demo.catalog.rules.PackageStructure.PriceVersion;
@@ -61,7 +62,7 @@ final class DefinitionPlanner {
     }
 
     /** A product item of the tree, before its product is resolved. */
-    private record Placement(String bundleId, String productId, int displayOrder) {
+    private record Placement(String bundleId, String productId, ProductSelection selection, int displayOrder) {
     }
 
     /** A price entry of a new product, with its effective start. */
@@ -204,7 +205,7 @@ final class DefinitionPlanner {
                                 + product.productId() + " appears more than once in the package (also at "
                                 + firstPlacement + "); a product sits in one bundle per package"));
                     }
-                    placements.add(new Placement(bundleId, product.productId(), j + 1));
+                    placements.add(new Placement(bundleId, product.productId(), product.selectionOrDefault(), j + 1));
                 }
                 case BundleDefinition nested -> walk(nested, bundleId, itemPath, j + 1);
             }
@@ -464,7 +465,7 @@ final class DefinitionPlanner {
         record BundleRow(String bundleId, String parentBundleId, boolean required, int minSelect, Integer maxSelect,
                 int displayOrder) {
         }
-        record ProductRow(String bundleId, String productId, int displayOrder) {
+        record ProductRow(String bundleId, String productId, ProductSelection selection, int displayOrder) {
         }
         Set<BundleRow> stored = new HashSet<>();
         for (PackageBundle row : catalog.storedBundles()) {
@@ -478,11 +479,13 @@ final class DefinitionPlanner {
         }
         Set<ProductRow> storedProducts = new HashSet<>();
         for (BundleProduct row : catalog.storedPlacements()) {
-            storedProducts.add(new ProductRow(row.getBundleId(), row.getProductId(), row.getDisplayOrder()));
+            storedProducts.add(new ProductRow(row.getBundleId(), row.getProductId(), row.getSelection(),
+                    row.getDisplayOrder()));
         }
         Set<ProductRow> plannedProducts = new HashSet<>();
         for (Placement placement : placements) {
-            plannedProducts.add(new ProductRow(placement.bundleId(), placement.productId(), placement.displayOrder()));
+            plannedProducts.add(new ProductRow(placement.bundleId(), placement.productId(), placement.selection(),
+                    placement.displayOrder()));
         }
         // Rows are unique within a package (database constraints, and duplicates in a definition
         // are errors), so comparing them as sets compares the trees.
@@ -506,7 +509,7 @@ final class DefinitionPlanner {
             } else {
                 continue;
             }
-            rows.add(new ProductNode(placement.bundleId(), placement.productId(), type, active,
+            rows.add(new ProductNode(placement.bundleId(), placement.productId(), type, placement.selection(), active,
                     placement.displayOrder()));
         }
         return rows;

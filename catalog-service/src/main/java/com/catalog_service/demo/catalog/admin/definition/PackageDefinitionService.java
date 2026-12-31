@@ -218,7 +218,7 @@ public class PackageDefinitionService {
             }
             for (ProductNode row : plan.productRows()) {
                 bundleProducts.save(new BundleProduct(pkg.getPackageId(), row.bundleId(), row.productId(),
-                        row.displayOrder()));
+                        row.displayOrder(), row.selection()));
             }
             bundleProducts.flush();
         }
@@ -250,7 +250,7 @@ public class PackageDefinitionService {
         }
         for (BundleProduct row : productRows) {
             itemsOf.computeIfAbsent(row.getBundleId(), id -> new ArrayList<>())
-                    .add(new ExportItem(row.getDisplayOrder(), null, row.getProductId()));
+                    .add(new ExportItem(row.getDisplayOrder(), null, row));
         }
         List<BundleDefinition> topLevel = bundleRows.stream()
                 .filter(row -> row.getParentBundleId() == null)
@@ -281,7 +281,7 @@ public class PackageDefinitionService {
     }
 
     /** A bundle's item while exporting: a child bundle row or a product, with its display order. */
-    private record ExportItem(int displayOrder, PackageBundle bundle, String productId) {
+    private record ExportItem(int displayOrder, PackageBundle bundle, BundleProduct product) {
     }
 
     private static BundleDefinition exportBundle(PackageBundle row, Map<String, CatalogBundle> bundleById,
@@ -292,8 +292,8 @@ public class PackageDefinitionService {
         itemsOf.getOrDefault(row.getBundleId(), List.of()).stream()
                 .sorted(Comparator.comparingInt(ExportItem::displayOrder))
                 .forEach(item -> {
-                    if (item.productId() != null) {
-                        items.add(new ProductItem(item.productId()));
+                    if (item.product() != null) {
+                        items.add(new ProductItem(item.product().getProductId(), item.product().getSelection()));
                     } else if (!path.contains(item.bundle().getBundleId())) {
                         items.add(exportBundle(item.bundle(), bundleById, itemsOf, new HashSet<>(path)));
                     }
