@@ -87,7 +87,8 @@ meanings consistently. The old `Product` entity and `/products` endpoints are re
 (section 11).
 
 Business ID prefixes: `PKG_` packages, `BND_` bundles, `SPEC_` specification products, `PO_`
-payment products, `SRV_` service products.
+payment products, `SRV_` service products. The prefixes are a naming convention only: no rule
+or lookup depends on them.
 
 ## 4. Domain model
 
@@ -289,8 +290,10 @@ value         varchar(1000) NOT NULL                -- 8 GB
 UNIQUE (product_id, name)                           -- no two "RAM" rows on one product
 ```
 
-Attributes are product level only. Package-level details (colour, image) go on the package's
-specification product, for example an `imageUrl` attribute pointing at object storage. Values are
+Attributes are product level only. Everything the UI shows about a package (RAM, storage, screen
+size, warranty, camera, GPS, an `imageUrl` pointing at object storage, ...) is an attribute of one
+of its products, shown with that product in `GET /packages/{packageId}`. There is no
+package-level detail field and no special product that describes the package. Values are
 strings; nothing here is used in calculations.
 
 ### `product_price` (versioned)
@@ -427,7 +430,8 @@ A nested bundle is an item with `"itemType": "BUNDLE"` and its own `bundleId`, `
 
 ### `GET /packages`
 
-Active packages, summary only: `packageId`, `name`, and the specification product's `imageUrl`.
+Active packages, summary only: `packageId` and `name`. Details and images are product
+attributes, shown by `GET /packages/{packageId}`.
 
 ## 8. Admin API
 
@@ -685,7 +689,7 @@ separately and merged together with this work.
 - **A Redis cache** for `GET /packages` (in `Architecture.md`), invalidated on activate, retire
   and price changes.
 - **Admin authentication and authorization.**
-- **Image upload**: only an `imageUrl` attribute is stored.
+- **Image upload**: an image is only referenced, as an `imageUrl` product attribute.
 - **Package versions**: editing an ACTIVE package by activating a new version (today its
   structure is frozen).
 - **Deleting unused DRAFT packages, bundles and products**, to clean up mistyped IDs.
