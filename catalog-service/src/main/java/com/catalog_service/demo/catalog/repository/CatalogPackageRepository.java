@@ -15,8 +15,8 @@ public interface CatalogPackageRepository extends JpaRepository<CatalogPackage, 
 
     /**
      * The package, locked ({@code SELECT ... FOR UPDATE}) until the transaction ends. Applying a
-     * definition takes this lock, and activate and retire take the same one, so a package cannot
-     * change status between a definition's checks and its writes (section 15).
+     * definition takes this lock, and activate and retire (step 5) are to take the same one, so a
+     * package cannot change status between a definition's checks and its writes (section 15).
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<CatalogPackage> findForUpdateByPackageId(String packageId);

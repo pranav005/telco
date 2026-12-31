@@ -19,7 +19,7 @@ import com.catalog_service.demo.catalog.rules.PackageStructure.ProductNode;
 
 /**
  * The structural publish rules of docs/catalog-redesign.md, section 6, that {@code activate}
- * checks: S1, S2 and S4-S10. S3 is enforced by the database at all times, so stored rows cannot
+ * (step 5) is to enforce: S1, S2 and S4-S10. S3 is enforced by the database at all times, so stored rows cannot
  * break it and it is not checked here. Every broken rule is returned, grouped by rule in ID order,
  * so an admin can fix everything in one pass. A package definition reports the same list as
  * warnings while the package is still a draft (section 15).
