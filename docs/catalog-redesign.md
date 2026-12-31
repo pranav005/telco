@@ -699,17 +699,18 @@ between the checks and the writes.
      products only (`NOT_PAYMENT_PRODUCT`) or a section 9 rule, with the same rule codes as the
      price API (for example `VALID_FROM_IN_PAST` for a past `validFrom`); two regular entries
      of one new product start at the same `validFrom`, so auto-close can't order them
-     (`PRICE_OVERLAP`); two sale entries of one new product overlap (`SALE_OVERLAP`); a product
-     has more than one regular entry without `validFrom`, or one combined with dated regular
-     entries (`MIXED_REGULAR_ENTRIES`); any price entry, for a new or an existing product, has
-     `validTo` but no `validFrom` (`SALE_NEEDS_VALID_FROM`). Unlike the price API, where
+     (`PRICE_OVERLAP`); two sale entries of one new product overlap (`SALE_OVERLAP`); a product,
+     new or existing, has more than one regular entry without `validFrom`, or one combined with
+     dated regular entries (`MIXED_REGULAR_ENTRIES`); any price entry, for a new or an existing
+     product, has `validTo` but no `validFrom` (`SALE_NEEDS_VALID_FROM`). Unlike the price API, where
      `validFrom` defaults to now, a definition must re-apply as `UNCHANGED`, and a sale starting
      at apply time would start at a different instant on every re-apply and never match its
      stored version. Price kinds and the insert order are in step 2. Validation simulates the
      exact insert sequence of step 2, so these are all found during validation, never as a
      database error at insert time, and a dry run reports the same result. Apart from
-     `SALE_NEEDS_VALID_FROM`, entries for an existing product are not checked this way; they are
-     only matched against its stored versions (step 2).
+     the shape checks `MIXED_REGULAR_ENTRIES` and `SALE_NEEDS_VALID_FROM`, entries for an
+     existing product are not checked this way; they are only matched against its stored
+     versions (step 2).
    - `409`: the package exists and is `ACTIVE` or `RETIRED` (frozen); a product or bundle with
      the same ID already exists but differs (different name, type or attributes); a price entry
      for an existing product matches none of its stored versions under the matching rules in
@@ -733,8 +734,8 @@ between the checks and the writes.
    - Price kinds, as in section 9 (price kinds): an entry **with** `validTo` is a **sale**, an
      entry **without** `validTo` is a **regular** price. An entry without `validFrom` is the
      regular price, starting at apply time; a sale always has both dates
-     (`SALE_NEEDS_VALID_FROM` in step 1). A product has at most
-     one regular entry without `validFrom`, and only if it has no dated regular entries
+     (`SALE_NEEDS_VALID_FROM` in step 1). A product, new or existing, has at most one regular
+     entry without `validFrom`, and only if it has no dated regular entries
      (`MIXED_REGULAR_ENTRIES` in step 1); any number of sales may go with it.
    - Prices: a definition sets prices only for products it creates, and only these entries get
      the price API's checks from step 1. They are inserted as price versions the way
