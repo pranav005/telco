@@ -853,4 +853,3 @@ UNIQUE (import_run_id, package_id)
   package, prices written as in `GET /admin/package-definitions/{packageId}`, so export and
   re-import round-trip.
 - Uses Apache POI (a new dependency of catalog-service, needed for `.xlsx`).
-
