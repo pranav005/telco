@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -307,10 +308,45 @@ class WorkbookReaderTest {
     @Test
     void aWholeNumberBeyondTheIntRangeIsInvalid() {
         TestWorkbook workbook = iphone();
-        workbook.cell("Offering!E2").setCellValue(3_000_000_000d);
+        workbook.cell("'Bundle Offering'!H2").setCellValue(3_000_000_000d);
 
-        assertThat(errors(workbook.bytes())).containsExactly(new Violation("INVALID_VALUE", "Offering!E2",
+        assertThat(errors(workbook.bytes())).containsExactly(new Violation("INVALID_VALUE", "'Bundle Offering'!H2",
                 "\"3000000000\" must be a whole number from -2147483648 to 2147483647"));
+    }
+
+    /** Section 5: version >= 1, min_select >= 0, max_select >= 0, period_length > 0, payment_count > 0. */
+    @Test
+    void aWholeNumberBelowItsColumnsMinimumIsInvalid() {
+        TestWorkbook lowest = iphone();
+        lowest.cell("Offering!E2").setCellValue(1);
+        lowest.cell("'Bundle Offering'!F2").setCellValue(0);
+        lowest.cell("'Bundle Offering'!G2").setCellValue(0);
+        lowest.cell("'Bundle Offering'!H2").setCellValue(-1);
+        lowest.cell("Pricing!D3").setCellValue(1);
+        lowest.cell("Pricing!E3").setCellValue(1);
+
+        WorkbookRows rows = WorkbookReader.read(lowest.bytes());
+        assertThat(rows.offerings().get(0).version()).isEqualTo(1);
+        assertThat(rows.bundleOfferings().get(0)).extracting(BundleOfferingRow::minSelect, BundleOfferingRow::maxSelect,
+                BundleOfferingRow::sortOrder).containsExactly(0, 0, -1);
+        assertThat(rows.pricing().get(1)).extracting(PricingRow::periodLength, PricingRow::paymentCount)
+                .containsExactly(1, 1);
+
+        TestWorkbook belowLowest = iphone();
+        belowLowest.cell("Offering!E2").setCellValue(0);
+        belowLowest.cell("'Bundle Offering'!F2").setCellValue(-1);
+        belowLowest.cell("'Bundle Offering'!G2").setCellValue(-1);
+        belowLowest.cell("Pricing!D3").setCellValue(0);
+        belowLowest.cell("Pricing!E3").setCellValue(0);
+
+        assertThat(errors(belowLowest.bytes())).containsExactly(
+                new Violation("INVALID_VALUE", "Offering!E2", "\"0\" must be a whole number from 1 to 2147483647"),
+                new Violation("INVALID_VALUE", "'Bundle Offering'!F2",
+                        "\"-1\" must be a whole number from 0 to 2147483647"),
+                new Violation("INVALID_VALUE", "'Bundle Offering'!G2",
+                        "\"-1\" must be a whole number from 0 to 2147483647"),
+                new Violation("INVALID_VALUE", "Pricing!D3", "\"0\" must be a whole number from 1 to 2147483647"),
+                new Violation("INVALID_VALUE", "Pricing!E3", "\"0\" must be a whole number from 1 to 2147483647"));
     }
 
     @Test
@@ -320,6 +356,78 @@ class WorkbookReaderTest {
 
         assertThat(errors(workbook.bytes())).containsExactly(
                 new Violation("INVALID_VALUE", "Pricing!G3", "\"7000.005\" must have at most 2 decimals"));
+    }
+
+    @Test
+    void aNegativeAmountIsInvalidAndZeroIsAllowed() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("Pricing!G2").setCellValue(0);
+        assertThat(WorkbookReader.read(workbook.bytes()).pricing().get(0).amount()).isEqualTo(new BigDecimal("0.00"));
+
+        workbook.cell("Pricing!G3").setCellValue(-0.01);
+
+        assertThat(errors(workbook.bytes())).containsExactly(
+                new Violation("INVALID_VALUE", "Pricing!G3", "\"-0.01\" must be at least 0"));
+    }
+
+    /** numeric(12,2): at most 10 digits before the decimal point. */
+    @Test
+    void anAmountWithMoreThanTenDigitsBeforeThePointIsInvalid() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("Pricing!G2").setCellValue(9_999_999_999.99);
+        assertThat(WorkbookReader.read(workbook.bytes()).pricing().get(0).amount())
+                .isEqualTo(new BigDecimal("9999999999.99"));
+
+        workbook.cell("Pricing!G3").setCellValue(10_000_000_000d);
+
+        assertThat(errors(workbook.bytes())).containsExactly(new Violation("INVALID_VALUE", "Pricing!G3",
+                "\"10000000000\" must have at most 10 digits before the decimal point"));
+    }
+
+    /** The varchar sizes of V4__catalog_packages.sql: IDs 64, names 255, attribute names 100 and values 1000. */
+    @Test
+    void textLongerThanItsColumnIsInvalid() {
+        List<Map.Entry<String, Integer>> sizes = List.of(
+                Map.entry("Offering!A2", 64), Map.entry("Offering!D2", 255),
+                Map.entry("'Bundle Offering'!A2", 64), Map.entry("'Bundle Offering'!B2", 64),
+                Map.entry("'Bundle Offering'!E2", 255),
+                Map.entry("'Product Offering'!A2", 64), Map.entry("'Product Offering'!B2", 64),
+                Map.entry("'Product Offering'!E2", 255),
+                Map.entry("'Product Attributes'!A2", 64), Map.entry("'Product Attributes'!B2", 100),
+                Map.entry("'Product Attributes'!C2", 1000),
+                Map.entry("Pricing!A2", 64),
+                Map.entry("'Product Offering Price'!A2", 64), Map.entry("'Product Offering Price'!B2", 64));
+        TestWorkbook longest = iphone();
+        sizes.forEach(size -> longest.cell(size.getKey()).setCellValue("x".repeat(size.getValue())));
+
+        WorkbookRows rows = WorkbookReader.read(longest.bytes());
+        assertThat(rows.offerings().get(0).packageId()).hasSize(64);
+        assertThat(rows.productAttributes().get(0)).extracting(ProductAttributeRow::attributeName,
+                ProductAttributeRow::attributeValue).containsExactly("x".repeat(100), "x".repeat(1000));
+
+        TestWorkbook tooLong = iphone();
+        sizes.forEach(size -> tooLong.cell(size.getKey()).setCellValue("x".repeat(size.getValue() + 1)));
+
+        assertThat(errors(tooLong.bytes())).containsExactlyElementsOf(sizes.stream()
+                .map(size -> new Violation("INVALID_VALUE", size.getKey(),
+                        "must be at most " + size.getValue() + " characters, not " + (size.getValue() + 1)))
+                .toList());
+    }
+
+    @Test
+    void aCurrencyThatIsNotThreeUpperCaseLettersIsInvalid() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("Pricing!H2").setCellValue("EUR");
+        assertThat(WorkbookReader.read(workbook.bytes()).pricing().get(0).currency()).isEqualTo("EUR");
+
+        workbook.cell("Pricing!H3").setCellValue("inr");
+        workbook.cell("Pricing!H4").setCellValue("INRS");
+        workbook.cell("Pricing!H5").setCellValue("IN");
+
+        assertThat(errors(workbook.bytes())).containsExactly(
+                new Violation("INVALID_VALUE", "Pricing!H3", "\"inr\" must be a three-letter upper-case ISO 4217 code"),
+                new Violation("INVALID_VALUE", "Pricing!H4", "\"INRS\" must be a three-letter upper-case ISO 4217 code"),
+                new Violation("INVALID_VALUE", "Pricing!H5", "\"IN\" must be a three-letter upper-case ISO 4217 code"));
     }
 
     @Test

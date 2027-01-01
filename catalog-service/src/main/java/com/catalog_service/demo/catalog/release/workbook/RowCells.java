@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
@@ -23,10 +24,15 @@ import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLay
  * columns only number cells (section 15). The {@link SheetLayout} is the one place that says which
  * columns are numbers and which values a fixed-value column allows, because the template is built
  * from it too; reading a column as the other kind, or an enum whose values differ from the
- * layout's, is a programming error and throws. A cell of the wrong kind, a missing cell or a value that
- * doesn't parse adds a {@link Violation} and reads as null, so one pass finds every error.
+ * layout's, is a programming error and throws. A cell of the wrong kind, a missing cell, or a value
+ * that doesn't parse or is outside its column's range or length adds a {@link Violation} and reads as
+ * null, so one pass finds every error.
  */
 final class RowCells {
+
+    /** {@code numeric(12,2)}: 12 digits, 2 of them decimals. */
+    private static final int AMOUNT_INTEGER_DIGITS = 10;
+    private static final Pattern CURRENCY = Pattern.compile("[A-Z]{3}");
 
     private final SheetLayout layout;
     private final Row row;
@@ -42,8 +48,25 @@ final class RowCells {
         return row.getRowNum() + 1;
     }
 
-    String text(String column) {
-        return value(column, true);
+    /** Required text of at most {@code maxLength} characters, the size of its column in the database. */
+    String text(String column, int maxLength) {
+        String value = value(column, true);
+        if (value != null && value.length() > maxLength) {
+            error(WorkbookReader.INVALID_VALUE, column,
+                    "must be at most " + maxLength + " characters, not " + value.length());
+            return null;
+        }
+        return value;
+    }
+
+    /** A required ISO 4217 currency code, checked as {@code AddPriceRequest} checks it. */
+    String currency(String column) {
+        return parse(column, true, value -> {
+            if (!CURRENCY.matcher(value).matches()) {
+                throw new IllegalArgumentException(value);
+            }
+            return value;
+        }, "must be a three-letter upper-case ISO 4217 code");
     }
 
     /** The text of a required fixed-value column, which must be one of the layout's choices for it. */
@@ -73,16 +96,21 @@ final class RowCells {
     }
 
     Integer integer(String column) {
-        return toInteger(column, number(column, true));
+        return toInteger(column, number(column, true), Integer.MIN_VALUE);
     }
 
-    Integer optionalInteger(String column) {
-        return toInteger(column, number(column, false));
+    Integer integer(String column, int min) {
+        return toInteger(column, number(column, true), min);
+    }
+
+    Integer optionalInteger(String column, int min) {
+        return toInteger(column, number(column, false), min);
     }
 
     /**
-     * An amount of money. Excel stores a number cell as a binary double; {@link BigDecimal#valueOf}
-     * reads it as the shortest decimal for that double, so 4999.99 reads as 4999.99.
+     * An amount of money that fits {@code numeric(12,2)} and is not negative. Excel stores a number
+     * cell as a binary double; {@link BigDecimal#valueOf} reads it as the shortest decimal for that
+     * double, so 4999.99 reads as 4999.99.
      */
     BigDecimal amount(String column) {
         Double number = number(column, true);
@@ -90,11 +118,22 @@ final class RowCells {
             return null;
         }
         BigDecimal amount = BigDecimal.valueOf(number);
+        String value = "\"" + amount.stripTrailingZeros().toPlainString() + "\"";
         if (amount.stripTrailingZeros().scale() > 2) {
             error(WorkbookReader.INVALID_VALUE, column, "\"" + amount.toPlainString() + "\" must have at most 2 decimals");
             return null;
         }
-        return amount.setScale(2, RoundingMode.UNNECESSARY);
+        if (amount.signum() < 0) {
+            error(WorkbookReader.INVALID_VALUE, column, value + " must be at least 0");
+            return null;
+        }
+        amount = amount.setScale(2, RoundingMode.UNNECESSARY);
+        if (amount.precision() - amount.scale() > AMOUNT_INTEGER_DIGITS) {
+            error(WorkbookReader.INVALID_VALUE, column,
+                    value + " must have at most " + AMOUNT_INTEGER_DIGITS + " digits before the decimal point");
+            return null;
+        }
+        return amount;
     }
 
     /** True when no cell of the row's columns has a value. */
@@ -163,7 +202,7 @@ final class RowCells {
         return cell.getNumericCellValue();
     }
 
-    private Integer toInteger(String column, Double number) {
+    private Integer toInteger(String column, Double number, int min) {
         if (number == null) {
             return null;
         }
@@ -172,8 +211,8 @@ final class RowCells {
             error(WorkbookReader.INVALID_VALUE, column, value + " must be a whole number");
             return null;
         }
-        if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
-            error(WorkbookReader.INVALID_VALUE, column, value + " must be a whole number from " + Integer.MIN_VALUE
+        if (number < min || number > Integer.MAX_VALUE) {
+            error(WorkbookReader.INVALID_VALUE, column, value + " must be a whole number from " + min
                     + " to " + Integer.MAX_VALUE);
             return null;
         }
