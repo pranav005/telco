@@ -290,6 +290,17 @@ class WorkbookReaderTest {
     }
 
     @Test
+    void aSheetNamedInADifferentCaseIsUnknownAndItsRowsAreNotRead() {
+        TestWorkbook workbook = iphone().removeSheet("packages")
+                .sheet("Packages", TestWorkbook.DOC_SHEETS.get("packages"))
+                .row("Packages", PKG, "not a number", "iPhone 17 Blue");
+
+        assertThat(errors(workbook.bytes())).containsExactlyInAnyOrder(
+                new Violation("UNKNOWN_SHEET", "Packages", "is not a sheet of the release workbook"),
+                new Violation("MISSING_SHEET", "packages", "the sheet is missing"));
+    }
+
+    @Test
     void aMissingSheetIsReportedByName() {
         TestWorkbook workbook = iphone().removeSheet("bundle_items");
 

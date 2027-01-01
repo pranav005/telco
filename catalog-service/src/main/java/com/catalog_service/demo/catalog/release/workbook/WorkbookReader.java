@@ -93,7 +93,12 @@ public final class WorkbookReader {
 
     private static <T> List<T> readSheet(Workbook workbook, SheetLayout layout, List<Violation> errors,
             Function<RowCells, T> parse) {
-        Sheet sheet = workbook.getSheet(layout.name());
+        Sheet sheet = null;
+        for (Sheet candidate : workbook) {
+            if (candidate.getSheetName().equals(layout.name())) {
+                sheet = candidate;
+            }
+        }
         if (sheet == null) {
             errors.add(new Violation(MISSING_SHEET, layout.name(), "the sheet is missing"));
             return List.of();
