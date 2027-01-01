@@ -282,6 +282,24 @@ class WorkbookReaderTest {
     }
 
     @Test
+    void aValueRightOfTheLastColumnIsReportedAtItsCell() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("bundles!J3").setCellValue("note");
+
+        assertThat(errors(workbook.bytes())).containsExactly(new Violation("CELL_OUTSIDE_COLUMNS", "bundles!J3",
+                "this sheet has no column here: its last column is I (position)"));
+    }
+
+    @Test
+    void aValueRightOfTheLastColumnOfAnOtherwiseEmptyRowIsReported() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("packages!E9").setCellValue("note");
+
+        assertThat(errors(workbook.bytes())).containsExactly(new Violation("CELL_OUTSIDE_COLUMNS", "packages!E9",
+                "this sheet has no column here: its last column is C (name)"));
+    }
+
+    @Test
     void anUnknownSheetIsReportedByName() {
         TestWorkbook workbook = iphone().sheet("notes", List.of("anything"));
 

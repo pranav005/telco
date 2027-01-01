@@ -115,7 +115,7 @@ final class RowCells {
         errors.add(new Violation(rule, layout.name() + "!" + cell, message));
     }
 
-    private static boolean isEmpty(Cell cell) {
+    static boolean isEmpty(Cell cell) {
         return cell == null || cell.getCellType() == CellType.BLANK
                 || (cell.getCellType() == CellType.STRING && cell.getStringCellValue().isBlank());
     }

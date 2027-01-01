@@ -39,6 +39,7 @@ public final class WorkbookReader {
     static final String NOT_TEXT_CELL = "NOT_TEXT_CELL";
     static final String INVALID_VALUE = "INVALID_VALUE";
     static final String MISSING_VALUE = "MISSING_VALUE";
+    static final String CELL_OUTSIDE_COLUMNS = "CELL_OUTSIDE_COLUMNS";
 
     static final int MAX_BYTES = 5 * 1024 * 1024;
     static final int MAX_ROWS = 10_000;
@@ -109,6 +110,7 @@ public final class WorkbookReader {
         }
         List<Row> dataRows = new ArrayList<>();
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+            checkNothingOutsideColumns(sheet.getRow(i), layout, errors);
             if (!RowCells.isBlank(sheet.getRow(i), layout.columns().size())) {
                 dataRows.add(sheet.getRow(i));
             }
@@ -140,6 +142,20 @@ public final class WorkbookReader {
             }
         }
         return ok;
+    }
+
+    /** A value in a column without a header would be lost without a word, so it is an error. */
+    private static void checkNothingOutsideColumns(Row row, SheetLayout layout, List<Violation> errors) {
+        int columns = layout.columns().size();
+        for (int i = columns; row != null && i < row.getLastCellNum(); i++) {
+            if (!RowCells.isEmpty(row.getCell(i))) {
+                String cell = layout.name() + "!" + CellReference.convertNumToColString(i) + (row.getRowNum() + 1);
+                String last = CellReference.convertNumToColString(columns - 1)
+                        + " (" + layout.columns().get(columns - 1) + ")";
+                errors.add(new Violation(CELL_OUTSIDE_COLUMNS, cell,
+                        "this sheet has no column here: its last column is " + last));
+            }
+        }
     }
 
     private static String headerMessage(String want, String got) {
