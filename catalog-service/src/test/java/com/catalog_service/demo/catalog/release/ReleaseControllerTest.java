@@ -8,9 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -21,22 +19,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.catalog_service.demo.catalog.release.workbook.TestWorkbook;
+
 @WebMvcTest(ReleaseController.class)
 class ReleaseControllerTest {
-
-    /** The sheets and headers of docs/catalog-redesign.md, section 15. */
-    private static final Map<String, List<String>> DOC_SHEETS = new LinkedHashMap<>();
-
-    static {
-        DOC_SHEETS.put("packages", List.of("package_id", "version", "name"));
-        DOC_SHEETS.put("products", List.of("product_id", "name", "product_type"));
-        DOC_SHEETS.put("attributes", List.of("product_id", "name", "value"));
-        DOC_SHEETS.put("prices", List.of("product_id", "charge_type", "amount", "currency", "installments",
-                "valid_from", "valid_to"));
-        DOC_SHEETS.put("bundles", List.of("package_id", "bundle_id", "parent_bundle_id", "name", "bundle_type",
-                "required", "min_select", "max_select", "position"));
-        DOC_SHEETS.put("bundle_items", List.of("package_id", "bundle_id", "product_id", "position", "selection"));
-    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -54,7 +40,7 @@ class ReleaseControllerTest {
             workbook.forEach(sheet -> sheetNames.add(sheet.getSheetName()));
             assertThat(sheetNames).containsExactlyInAnyOrder("instructions", "packages", "products", "attributes",
                     "prices", "bundles", "bundle_items");
-            DOC_SHEETS.forEach((name, headers) -> assertThat(headers(workbook.getSheet(name))).as(name)
+            TestWorkbook.DOC_SHEETS.forEach((name, headers) -> assertThat(headers(workbook.getSheet(name))).as(name)
                     .isEqualTo(headers));
         }
     }
@@ -66,7 +52,7 @@ class ReleaseControllerTest {
                 .andReturn().getResponse().getContentAsByteArray();
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(body))) {
-            DOC_SHEETS.forEach((name, headers) -> {
+            TestWorkbook.DOC_SHEETS.forEach((name, headers) -> {
                 Sheet sheet = workbook.getSheet(name);
                 for (int column = 0; column < headers.size(); column++) {
                     assertThat(sheet.getColumnStyle(column).getDataFormatString()).as(name + " column " + column)
