@@ -46,7 +46,7 @@ prices.
 | Selection rules | On the row that places a bundle in a package (`package_bundle`): `min_select`, `max_select`, `display_order`. A bundle is required when its `min_select` is at least 1 and optional when it is 0; there is no separate `required` flag. On the row that places a product in a bundle (`bundle_product`): `selection`, one of `OPTIONAL` (offered, not pre-selected), `DEFAULT` (the system pre-selects it wherever it sits; the customer may remove it or pick another product instead) or `MANDATORY` (pre-selected whenever its bundle is in the order, cannot be removed). |
 | Prices | A PAYMENT product has one or more **charges** (an activation fee and a monthly charge are two), each named by a `charge_id` and typed `ONE_TIME`, `RECURRING` (with its period and number of payments) or `USAGE` (with its unit). Each charge of a product has versioned `product_price` rows with validity dates; the charge's type and terms live there, not on `product`. The workbook writes a charge once and links it to products; each product gets its own copy of the charge's price rows, so a later change to one product's charge never changes another product's. No price ID is exposed. Orders send the expected amount of each charge. A release sets the first prices of the products it creates; after that, prices change only through `POST /admin/products/{productId}/prices`, never through a release. |
 | Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT products have prices. |
-| In sales | Every package version has `in_sales`. A version with `in_sales` false is live but hidden from customers: `GET /packages` leaves it out and the customer endpoints answer `404`, while testers (`?releaseId=`) and admins (the export) still read it. Like everything else in a version, it changes through a new version in a new release. |
+| In sales | Every package version has `in_sales`. A version with `in_sales` false is live but hidden from customers: `GET /packages` leaves it out and the customer endpoints answer `404`. Before rollout, testers read the version through `?releaseId=` like any version, whatever its `in_sales`; once rolled out, a version with `in_sales` false is seen only by admins, through the export. Like everything else in a version, it changes through a new version in a new release. |
 | Subscription type | Every package version has a `subscription_type`: `MOBILE_VOICE`, `MOBILE_DATA` or `DEVICE`. Customers see it; no rule depends on it. |
 | Bundle types | `SPECIFICATION`, `PAYMENT` and `SERVICE` are labels for the UI only: no publish rule depends on a bundle's type, and a package needs no particular kind of bundle. |
 | Ending products and bundles | Nothing in this implementation ends a product or bundle: a rolled-out one stays live, and a cancel deletes the ones its release created (section 6). To stop selling a product in a package, roll out a new version of the package without it. Ending one product in every package at once is out of scope. |
@@ -262,7 +262,9 @@ package" database guarantees rather than checks in code.
 
 `in_sales` decides whether customers see a live version (section 7): a version with `in_sales`
 false is live, so it still blocks a second live version and is what the export writes, but the
-customer endpoints treat the package as having no version. `subscription_type` is information
+customer endpoints treat the package as having no version. Before rollout, testers read it
+through `?releaseId=` like any version, whatever its `in_sales`; once rolled out, only admins see
+it, through the export. `subscription_type` is information
 for customers, used by no rule.
 
 ### `bundle`
@@ -603,7 +605,7 @@ for now (section 14), but everything lives under `/admin` so it can be added in 
 | `GET /admin/releases/template` | Download the empty workbook template | |
 | `GET /admin/packages/{packageId}/export.xlsx` | Export a package's live version as a workbook in the template format, to edit into the next release | `404` when it has no live version |
 | `POST /admin/packages/{packageId}/retire` | Stop selling: end the live version (section 6) | `404` when it has no live version |
-| `POST /admin/products/{productId}/prices` | Add a price version of one charge of the product: `chargeId`, the charge's terms (`chargeType`; `period`, `periodLength` and optional `paymentCount` for `RECURRING`; `usageUnit` for `USAGE`), `amount`, `currency`, optional `validFrom` (default now) and optional `validTo`. The kind is inferred: with `validTo` it is a `SALE`, without it a `REGULAR` price. A regular price closes the charge's open-ended regular price at `validFrom`; a sale changes nothing stored. A `chargeId` the product doesn't have yet adds a charge to it. The `201` response carries `kind` and a `warnings` list (always present, empty when there is nothing to report), in the same shape as error violations | PAYMENT products only; the terms fit the charge type, as the table's checks in section 5 require (`422 INVALID_CHARGE_TERMS`); `validFrom` not in the past (`422 VALID_FROM_IN_PAST`); `422` rules are checked before conflicts; a charge the product already has keeps its terms (`409 CHARGE_TERMS_DIFFER`); no overlap within a charge and kind (database): `409 PRICE_OVERLAP` for a regular price, `409 SALE_OVERLAP` for a sale. Warning, not an error: a sale with no regular price in effect at its `valid_to` gets `NO_REGULAR_PRICE_AFTER_SALE` (field `validTo`) |
+| `POST /admin/products/{productId}/prices` | Add a price version of one charge of the product: `chargeId`, the charge's terms (`chargeType`; `period`, `periodLength` and optional `paymentCount` for `RECURRING`; `usageUnit` for `USAGE`), `amount`, `currency`, optional `validFrom` (default now) and optional `validTo`. The kind is inferred: with `validTo` it is a `SALE`, without it a `REGULAR` price. A regular price closes the charge's open-ended regular price at `validFrom`; a sale changes nothing stored. The `201` response carries `kind` and a `warnings` list (always present, empty when there is nothing to report), in the same shape as error violations | PAYMENT products only; the terms fit the charge type, as the table's checks in section 5 require (`422 INVALID_CHARGE_TERMS`); the product already has the charge, because a product's charges are set by the release that creates it (`422 UNKNOWN_CHARGE`); `validFrom` not in the past (`422 VALID_FROM_IN_PAST`); `422` rules are checked before conflicts; the charge keeps its terms (`409 CHARGE_TERMS_DIFFER`); no overlap within a charge and kind (database): `409 PRICE_OVERLAP` for a regular price, `409 SALE_OVERLAP` for a sale. Warning, not an error: a sale with no regular price in effect at its `valid_to` gets `NO_REGULAR_PRICE_AFTER_SALE` (field `validTo`) |
 
 Packages, bundles and products have no create or edit endpoints: they come only from releases.
 The price endpoint is the one change outside releases, because prices are versioned by their own
@@ -840,7 +842,8 @@ review on its own.
    types `RECURRING` and `USAGE` with `period`, `period_length`, `payment_count` (replacing
    `installments`) and `usage_unit`, and the `EXCLUDE` constraint per charge. Update the entities,
    the publish rules and `POST /admin/products/{productId}/prices` (`chargeId` and the charge's
-   terms in the body, versioning and overlap per charge, `409 CHARGE_TERMS_DIFFER`). Tests:
+   terms in the body, versioning and overlap per charge, `422 UNKNOWN_CHARGE`,
+   `409 CHARGE_TERMS_DIFFER`). Tests:
    constraint tests for each new `CHECK`, two charges of one product with overlapping regular
    prices are accepted, and the price API cases per charge.
 6. **Upload a release** (section 15): the template download, `POST /admin/releases` and
@@ -888,7 +891,7 @@ separately and merged together with this work.
 | `btree_gist` needs `CREATE EXTENSION` | Fails on managed databases without that privilege | Fine in the compose and Testcontainers Postgres; check before any managed deployment |
 | Nesting makes selection validation harder | Rule checks must work bottom-up through the tree | One shared tree model and rule evaluator, tested with nested fixtures |
 | Breaking API change for order-service | The compose `order` service breaks until both are merged | A coordinated merge (section 11) |
-| Excel changes what admins typed | Codes become numbers, leading zeros vanish, dates are reformatted, hidden rows and merged cells appear | Each column has one cell kind (section 15): text columns are formatted as Text and accept only text cells, number columns accept only number cells, and amounts are read as the decimal Excel shows; a wrong kind is rejected with its sheet, row and column. Dates are accepted only as ISO-8601 text with an offset; header names must be exact; unknown sheets and columns are rejected |
+| Excel changes what admins typed | Codes become numbers, leading zeros vanish, dates are reformatted, hidden rows and merged cells appear | Each column has one cell kind (section 15): text columns are formatted as Text and accept only text cells, number columns accept only number cells, and amounts are read as the shortest decimal of the stored number (section 15); a wrong kind is rejected with its sheet, row and column. Dates are accepted only as ISO-8601 text with an offset; header names must be exact; unknown sheets and columns are rejected |
 | A release reuses a product or bundle that other packages share | Changing it would silently change those packages too | Releases never modify an existing product or bundle, prices included: an identical one is reused, a different one is a `409` conflict, and prices of existing products change only through `POST /admin/products/{productId}/prices` |
 | A workbook charge is linked to many products | An admin expects one edit to change them all, as a shared charge would | Each product gets its own copy of the charge at upload, and the price API changes one product's charge; this keeps "a change never alters another product's quote", at the cost of one price call per product |
 
@@ -942,8 +945,9 @@ Columns:
   `Bundle Offering`, `PRODUCT` in `Product Offering`. `subtype` is `DEFAULT` for a package, and
   for a bundle or product its `bundle_type` or `product_type`: `SPECIFICATION`, `PAYMENT` or
   `SERVICE`. A package's `type` and `subtype` and every row's `type` are checked, not stored.
-- `in_sales` is `Y` (customers can see and buy the version) or `N` (only testers and admins can
-  see it). `subscription_type` is `MOBILE_VOICE`, `MOBILE_DATA` or `DEVICE`.
+- `in_sales` is `Y` (customers can see and buy the version) or `N` (hidden from customers:
+  before rollout testers read it through `?releaseId=` like any version, and once rolled out only
+  admins see it, through the export). `subscription_type` is `MOBILE_VOICE`, `MOBILE_DATA` or `DEVICE`.
 - `parent_id` names a package from `Offering`, for a top-level bundle of that package, or a bundle
   from `Bundle Offering`, for a bundle nested in it. With `bundle_id`, it is the only place the
   tree is described: the `package_bundle` row's `parent_bundle_id` is null for a package parent
@@ -996,6 +1000,13 @@ How rows become package versions:
 - A `parent_id` that is neither a package in `Offering` nor a bundle in `Bundle Offering` is
   `422 UNKNOWN_PARENT`, and one that is both is `422 AMBIGUOUS_PARENT`. A `Product Offering` row
   whose `bundle_id` is in no `Bundle Offering` row is `422 UNKNOWN_BUNDLE`.
+- Every row belongs to at least one package version of the workbook. A `Bundle Offering` row
+  whose chain of `parent_id`s never reaches a package in `Offering` (including bundles that are
+  each other's parent outside any package) is `422 UNREFERENCED_BUNDLE`, reported at that row. A
+  product whose `Product Offering` rows are all under such bundles is `422 UNREFERENCED_PRODUCT`,
+  reported at its `Product Offering` rows, and its `Product Attributes` and
+  `Product Offering Price` rows are reported with the same code. Nothing unreferenced is ever
+  written.
 - A bundle or product in several rows has the same `name` and `subtype` in each
   (`422 INCONSISTENT_BUNDLE`, `INCONSISTENT_PRODUCT`).
 - A row may name an existing live bundle or product, which is then reused: its `name` and
@@ -1007,7 +1018,7 @@ How rows become package versions:
   (`409 PRODUCT_DIFFERS`), because a release never changes an existing product.
 - `Pricing` rows with the same `charge_id` are the price versions of one charge, with the same
   terms (`charge_type`, `period`, `period_length`, `payment_count`, `usage_unit`, `currency`;
-  `422 CHARGE_TERMS_DIFFER`). A `Product Offering Price` row gives its product that charge: at
+  `422 INCONSISTENT_CHARGE`). A `Product Offering Price` row gives its product that charge: at
   upload the product gets its own copy of every `Pricing` row of the charge, tagged with the
   `charge_id` (section 5). Several products can use one charge, and a product can have several
   charges, such as an activation fee and a monthly charge.
@@ -1034,14 +1045,15 @@ written.
      (`MISSING_VALUE`).
    - `422`: the workbook rules above (`DUPLICATE_PACKAGE`, `UNKNOWN_PARENT`, `AMBIGUOUS_PARENT`,
      `UNKNOWN_BUNDLE`, `UNKNOWN_PRODUCT`, `UNKNOWN_CHARGE`, `UNREFERENCED_CHARGE`,
-     `INCONSISTENT_BUNDLE`, `INCONSISTENT_PRODUCT`, `CHARGE_TERMS_DIFFER`,
-     `PRICE_ON_EXISTING_PRODUCT`, `NOT_PAYMENT_PRODUCT`); a row that names an existing bundle or
+     `UNREFERENCED_BUNDLE`, `UNREFERENCED_PRODUCT`, `INCONSISTENT_BUNDLE`,
+     `INCONSISTENT_PRODUCT`, `INCONSISTENT_CHARGE`, `PRICE_ON_EXISTING_PRODUCT`,
+     `NOT_PAYMENT_PRODUCT`); a row that names an existing bundle or
      product that isn't live (`NOT_LIVE`, section 6); a product or bundle that appears twice in
      one package version (`DUPLICATE_PRODUCT`, `DUPLICATE_BUNDLE`), for example a bundle nested
      under two bundles that one package both uses; a bundle's `max_select` below its
      `min_select` (`S3`); a publish rule S1, S2, S4, S5 or S7-S10 (S6 runs at rollout, section 6);
      a `Pricing` row that fails a check of `POST /admin/products/{productId}/prices`
-     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST` and the other section 8 and 9 rule codes); two
+     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST`); two
      regular rows of one charge that start at the same `valid_from` (`PRICE_OVERLAP`) or two
      sales of one charge that overlap (`SALE_OVERLAP`).
    - `409`: a package's `version` is not greater than its stored versions
