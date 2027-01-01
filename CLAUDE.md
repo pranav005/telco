@@ -46,7 +46,7 @@ guessing. Don't change the design document unless asked.
 - Catalog identifiers: every catalog table's primary key is a database-generated numeric `id`
   (identity, 1000000-99999999, so 7 or 8 digits, also enforced by a `CHECK` on every table).
   Numeric ids are internal: never put them in API requests or responses, orders or events.
-  Business IDs (`PKG_...`, `BND_...`, `PO_...`, `REL_...`)
+  Business IDs (`PKG_...`, `BND_...`, `PO_...`, release IDs such as `1.3`)
   are columns, not keys, but every reference between tables uses them (`package_id`,
   `bundle_id`, `product_id`, `release_id`), never the numeric ids. Business IDs are permanent
   once their release is rolled out.
