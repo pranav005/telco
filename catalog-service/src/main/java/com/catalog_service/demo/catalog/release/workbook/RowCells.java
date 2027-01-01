@@ -52,9 +52,12 @@ final class RowCells {
     /** Required text of at most {@code maxLength} characters, the size of its column in the database. */
     String text(String column, int maxLength) {
         String value = value(column, true);
-        if (value != null && value.length() > maxLength) {
-            error(WorkbookReader.INVALID_VALUE, column,
-                    "must be at most " + maxLength + " characters, not " + value.length());
+        if (value == null) {
+            return null;
+        }
+        int length = value.codePointCount(0, value.length());
+        if (length > maxLength) {
+            error(WorkbookReader.INVALID_VALUE, column, "must be at most " + maxLength + " characters, not " + length);
             return null;
         }
         return value;

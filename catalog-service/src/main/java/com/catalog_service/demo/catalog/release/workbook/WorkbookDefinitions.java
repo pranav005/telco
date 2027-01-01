@@ -220,17 +220,19 @@ public final class WorkbookDefinitions {
                         + " is in no package: its parents never lead to a package in Offering");
             }
         }
+        Set<String> unreferencedProducts = new HashSet<>();
         for (ProductOfferingRow row : rows.productOfferings()) {
             if (!placedProducts.contains(row.productId()) && !unknownBundleRows.contains(row.row())) {
+                unreferencedProducts.add(row.productId());
                 unreferencedProduct(wholeRow(PRODUCT_OFFERING, row.row()), row.productId());
             }
         }
         for (ProductAttributeRow row : rows.productAttributes()) {
-            if (firstProductRows.containsKey(row.productId()) && !placedProducts.contains(row.productId())) {
+            if (unreferencedProducts.contains(row.productId())) {
                 unreferencedProduct(wholeRow(PRODUCT_ATTRIBUTES, row.row()), row.productId());
             }
         }
-        // The Product Offering Price rows of an unreferenced product are reported here too, with charges (step 6c).
+        // The Product Offering Price rows of a product in unreferencedProducts are reported here too (step 6c).
     }
 
     private void unreferencedProduct(String field, String productId) {

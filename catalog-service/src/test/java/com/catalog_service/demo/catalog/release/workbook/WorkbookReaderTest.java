@@ -414,6 +414,20 @@ class WorkbookReaderTest {
                 .toList());
     }
 
+    /** varchar(n) counts characters, so a supplementary character such as an emoji counts once, not twice. */
+    @Test
+    void textLengthCountsCharactersNotUtf16Units() {
+        String emoji = "\uD83D\uDCF1";
+        TestWorkbook workbook = iphone();
+        workbook.cell("Offering!D2").setCellValue(emoji.repeat(255));
+        assertThat(WorkbookReader.read(workbook.bytes()).offerings().get(0).name()).isEqualTo(emoji.repeat(255));
+
+        workbook.cell("Offering!D2").setCellValue(emoji.repeat(256));
+
+        assertThat(errors(workbook.bytes())).containsExactly(
+                new Violation("INVALID_VALUE", "Offering!D2", "must be at most 255 characters, not 256"));
+    }
+
     @Test
     void aCurrencyThatIsNotThreeUpperCaseLettersIsInvalid() {
         TestWorkbook workbook = iphone();

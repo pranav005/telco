@@ -156,6 +156,19 @@ class WorkbookDefinitionsTest {
     }
 
     @Test
+    void unknownBundleOfAProductsOnlyRowDoesNotMakeItsAttributeRowsUnreferenced() {
+        Rows rows = new Rows().offering("PKG_A").bundle("PKG_A", "BND_A", 0, null, 1)
+                .product("BND_TYPO", "PO_X", 1)
+                .attribute("PO_X", "colour", "red");
+
+        Result result = WorkbookDefinitions.build(rows.build());
+
+        assertThat(result.violations()).containsExactly(new Violation("UNKNOWN_BUNDLE", "'Product Offering'!A2",
+                "bundle BND_TYPO is in no Bundle Offering row"));
+        assertThat(result.release().products()).isEmpty();
+    }
+
+    @Test
     void s8CycleUnderAPackageStopsTheWalk() {
         Rows rows = new Rows().offering("PKG_A")
                 .bundle("PKG_A", "BND_A", 0, null, 1)
