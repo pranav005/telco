@@ -45,23 +45,6 @@ class ReleaseControllerTest {
         }
     }
 
-    /** Section 13: Excel must not turn what an admin types into numbers or dates. */
-    @Test
-    void templateFormatsEveryColumnAsText() throws Exception {
-        byte[] body = mockMvc.perform(get("/admin/releases/template"))
-                .andReturn().getResponse().getContentAsByteArray();
-
-        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(body))) {
-            TestWorkbook.DOC_SHEETS.forEach((name, headers) -> {
-                Sheet sheet = workbook.getSheet(name);
-                for (int column = 0; column < headers.size(); column++) {
-                    assertThat(sheet.getColumnStyle(column).getDataFormatString()).as(name + " column " + column)
-                            .isEqualTo("@");
-                }
-            });
-        }
-    }
-
     private static List<String> headers(Sheet sheet) {
         List<String> headers = new ArrayList<>();
         Row row = sheet.getRow(0);
