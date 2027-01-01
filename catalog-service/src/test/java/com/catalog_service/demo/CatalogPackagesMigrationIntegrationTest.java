@@ -45,6 +45,12 @@ class CatalogPackagesMigrationIntegrationTest {
     private static final OffsetDateTime JAN_20 = OffsetDateTime.of(2027, 1, 20, 0, 0, 0, 0, ZoneOffset.UTC);
     private static final OffsetDateTime FEB_1 = OffsetDateTime.of(2027, 2, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 
+    /** The release every helper writes to unless a test names another; inserted before each test. */
+    private static final String R1 = "1.0";
+    private static final String R2 = "1.1";
+    private static final String R3 = "1.2";
+    private static final String PKG = "PKG_IPHONE_17_BLUE";
+
     @Container
     @ServiceConnection
     private static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
@@ -53,15 +59,16 @@ class CatalogPackagesMigrationIntegrationTest {
     private JdbcTemplate jdbc;
 
     @BeforeEach
-    void emptyCatalogTables() {
+    void emptyCatalogTablesAndInsertTheFirstRelease() {
         jdbc.execute("""
                 TRUNCATE product_price, product_attribute, bundle_product, package_bundle,
-                         product, bundle, package RESTART IDENTITY
+                         product, bundle, package, release RESTART IDENTITY
                 """);
+        insertRelease(R1, 0);
     }
 
     @Test
-    void flywayCreatesTheSevenCatalogTablesAndKeepsTheOldProductsTable() {
+    void flywayCreatesTheEightCatalogTablesAndKeepsTheOldProductsTable() {
         Integer applied = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE version = '4' AND success", Integer.class);
         assertThat(applied).isEqualTo(1);
@@ -70,7 +77,7 @@ class CatalogPackagesMigrationIntegrationTest {
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
                 """, String.class);
-        assertThat(tables).contains("package", "bundle", "product", "package_bundle",
+        assertThat(tables).contains("release", "package", "bundle", "product", "package_bundle",
                 "bundle_product", "product_attribute", "product_price", "products");
     }
 
@@ -111,8 +118,6 @@ class CatalogPackagesMigrationIntegrationTest {
         assertThat(count("bundle_product WHERE package_id = ?", pkg)).isEqualTo(6);
         assertThat(count("product_attribute WHERE product_id = ?", specProduct)).isEqualTo(3);
         assertThat(count("product_price WHERE valid_to IS NULL", null)).isEqualTo(5);
-        String status = jdbc.queryForObject("SELECT status FROM package WHERE package_id = ?", String.class, pkg);
-        assertThat(status).isEqualTo("DRAFT");
     }
 
     @Test
@@ -222,7 +227,7 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
-    void rejectsS3ProductInTwoBundlesOfOnePackage() {
+    void rejectsS3ProductInTwoBundlesOfOnePackageVersion() {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
@@ -300,7 +305,7 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
-    void rejectsS3BundleThatAppearsTwiceInOnePackage() {
+    void rejectsS3BundleThatAppearsTwiceInOnePackageVersion() {
         String pkg = insertPackage("PKG_EXAMPLE");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
@@ -309,6 +314,61 @@ class CatalogPackagesMigrationIntegrationTest {
 
         assertRejected(() -> insertPackageBundle(pkg, insurance, protection, false, 1, 1, 1),
                 UNIQUE_VIOLATION, "uq_package_bundle");
+    }
+
+    @Test
+    void rejectsS3ParentBundleInAnotherVersionOfThePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
+        insertPackageVersion(PKG, 2, R2, null, null);
+        String protection = insertBundle("BND_PROTECTION", "SERVICE");
+        String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
+        insertPackageBundle(R1, PKG, protection, null, false, 1, null, 1);
+
+        assertRejected(() -> insertPackageBundle(R2, PKG, insurance, protection, false, 1, 1, 1),
+                FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
+    }
+
+    @Test
+    void rejectsS3ProductInABundleOfAnotherVersionOfThePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
+        insertPackageVersion(PKG, 2, R2, null, null);
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        insertPackageBundle(R1, PKG, payment, null, true, 1, 1, 1);
+
+        assertRejected(() -> insertBundleProduct(R2, PKG, payment, po12, 1),
+                FOREIGN_KEY_VIOLATION, "fk_bundle_product_package_bundle");
+    }
+
+    @Test
+    void rejectsATreeRowForAVersionThePackageDoesNotHave() {
+        insertRelease(R2, 1);
+        insertPackage(PKG);
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+
+        assertRejected(() -> insertPackageBundle(R2, PKG, payment, null, true, 1, 1, 1),
+                FOREIGN_KEY_VIOLATION, "fk_package_bundle_package");
+    }
+
+    // Every key of the tree includes release_id, so the same tree can be repeated in a new version.
+    @Test
+    void acceptsTheSameTreeInTwoVersionsOfOnePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
+        insertPackageVersion(PKG, 2, R2, null, null);
+        String protection = insertBundle("BND_PROTECTION", "SERVICE");
+        String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
+        String ins = insertProduct("PO_INS_MONTHLY", "PAYMENT");
+        for (String release : List.of(R1, R2)) {
+            insertPackageBundle(release, PKG, protection, null, false, 1, null, 1);
+            insertPackageBundle(release, PKG, insurance, protection, false, 1, 1, 1);
+            insertBundleProduct(release, PKG, insurance, ins, 1);
+        }
+
+        assertThat(count("package_bundle WHERE package_id = ?", PKG)).isEqualTo(4);
+        assertThat(count("bundle_product WHERE package_id = ?", PKG)).isEqualTo(2);
     }
 
     @Test
@@ -353,9 +413,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String po36 = insertProduct("PO_36_IPHONE_17", "PAYMENT");
         insertBundleProduct(pkg, payment, po12, 1);
         jdbc.update("""
-                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
-                VALUES (?, ?, ?, 2, 'DEFAULT'), (?, ?, ?, 3, 'MANDATORY')
-                """, pkg, payment, po24, pkg, payment, po36);
+                INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, ?, 2, 'DEFAULT'), (?, ?, ?, ?, 3, 'MANDATORY')
+                """, pkg, R1, payment, po24, pkg, R1, payment, po36);
 
         assertThat(jdbc.queryForList(
                 "SELECT selection FROM bundle_product WHERE package_id = ? ORDER BY display_order", String.class, pkg))
@@ -370,9 +430,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
         assertRejected(() -> jdbc.update("""
-                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
-                VALUES (?, ?, ?, 1, 'PRESELECTED')
-                """, pkg, payment, po12), CHECK_VIOLATION, "chk_bundle_product_selection");
+                INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, ?, 1, 'PRESELECTED')
+                """, pkg, R1, payment, po12), CHECK_VIOLATION, "chk_bundle_product_selection");
     }
 
     @Test
@@ -383,9 +443,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
         assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order, selection)
-                VALUES (?, ?, ?, 1, NULL)
-                """, pkg, payment, po12))
+                INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order, selection)
+                VALUES (?, ?, ?, ?, 1, NULL)
+                """, pkg, R1, payment, po12))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .rootCause()
                 .isInstanceOfSatisfying(PSQLException.class, e -> {
@@ -428,10 +488,116 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
-    void rejectsADuplicatePackageId() {
-        insertPackage("PKG_IPHONE_17_BLUE");
+    void rejectsTwoLiveVersionsOfOnePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
 
-        assertRejected(() -> insertPackage("PKG_IPHONE_17_BLUE"), UNIQUE_VIOLATION, "uq_package_package_id");
+        assertRejected(() -> insertPackageVersion(PKG, 2, R2, JAN_20, null),
+                UNIQUE_VIOLATION, "uq_package_live_version");
+    }
+
+    @Test
+    void rejectsTwoOpenVersionsOfOnePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, null, null);
+
+        assertRejected(() -> insertPackageVersion(PKG, 2, R2, null, null),
+                UNIQUE_VIOLATION, "uq_package_open_version");
+    }
+
+    @Test
+    void acceptsALiveAndAnOpenVersionOfOnePackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
+        insertPackageVersion(PKG, 2, R2, null, null);
+
+        assertThat(count("package WHERE package_id = ?", PKG)).isEqualTo(2);
+    }
+
+    @Test
+    void acceptsEndedVersionsNextToTheLiveVersionOfOnePackage() {
+        insertRelease(R2, 1);
+        insertRelease(R3, 2);
+        insertPackageVersion(PKG, 1, R1, JAN_1, JAN_15_10H);
+        insertPackageVersion(PKG, 2, R2, JAN_15_10H, JAN_20);
+        insertPackageVersion(PKG, 3, R3, JAN_20, null);
+
+        assertThat(count("package WHERE package_id = ?", PKG)).isEqualTo(3);
+    }
+
+    @Test
+    void rejectsTwoRowsForOneVersionOfAPackage() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, JAN_20);
+
+        assertRejected(() -> insertPackageVersion(PKG, 1, R2, null, null), UNIQUE_VIOLATION, "uq_package_version");
+    }
+
+    @Test
+    void rejectsTwoVersionsOfOnePackageInOneRelease() {
+        insertPackageVersion(PKG, 1, R1, JAN_1, JAN_20);
+
+        assertRejected(() -> insertPackageVersion(PKG, 2, R1, null, null), UNIQUE_VIOLATION, "uq_package_release");
+    }
+
+    @Test
+    void rejectsVersionZero() {
+        assertRejected(() -> insertPackageVersion(PKG, 0, R1, null, null), CHECK_VIOLATION, "chk_package_version");
+    }
+
+    @Test
+    void rejectsAPackageWhoseReleaseDoesNotExist() {
+        assertRejected(() -> insertPackageVersion(PKG, 1, "9.9", null, null),
+                FOREIGN_KEY_VIOLATION, "fk_package_release");
+    }
+
+    // Every table with release columns has the same CHECK, so it is broken once in each.
+    @Test
+    void rejectsAnEndDateBeforeTheStartDateInEveryTableWithReleaseColumns() {
+        String pkg = insertPackage(PKG);
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertBundleProduct(pkg, payment, po12, 1);
+        insertAttribute(po12, "Term", "12 months");
+
+        for (String table : List.of("package", "bundle", "product", "package_bundle", "bundle_product",
+                "product_attribute")) {
+            assertRejected(() -> jdbc.update("UPDATE " + table + " SET start_date = ?, end_date = ?", JAN_20, JAN_1),
+                    CHECK_VIOLATION, "chk_" + table + "_dates");
+        }
+    }
+
+    // A draft re-upload or a cancel deletes a product (section 6); nothing of it may be left behind.
+    @Test
+    void deletingAProductDeletesItsAttributesAndPrices() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        insertAttribute(po12, "Term", "12 months");
+        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, null);
+
+        jdbc.update("DELETE FROM product WHERE product_id = ?", po12);
+
+        assertThat(count("product_attribute", null)).isZero();
+        assertThat(count("product_price", null)).isZero();
+    }
+
+    // A cancel deletes its package versions (section 6); their tree rows go with them.
+    @Test
+    void deletingAPackageVersionDeletesItsTreeRowsAndKeepsTheOtherVersion() {
+        insertRelease(R2, 1);
+        insertPackageVersion(PKG, 1, R1, JAN_1, null);
+        insertPackageVersion(PKG, 2, R2, null, null);
+        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        for (String release : List.of(R1, R2)) {
+            insertPackageBundle(release, PKG, payment, null, true, 1, 1, 1);
+            insertBundleProduct(release, PKG, payment, po12, 1);
+        }
+
+        jdbc.update("DELETE FROM package WHERE package_id = ? AND release_id = ?", PKG, R2);
+
+        assertThat(jdbc.queryForList("SELECT release_id FROM package_bundle", String.class)).containsExactly(R1);
+        assertThat(jdbc.queryForList("SELECT release_id FROM bundle_product", String.class)).containsExactly(R1);
     }
 
     @Test
@@ -450,34 +616,41 @@ class CatalogPackagesMigrationIntegrationTest {
 
     @Test
     void generatesSevenDigitIdsStartingAt1000000InEveryTable() {
+        long release = jdbc.queryForObject("SELECT id FROM release WHERE release_id = ?", Long.class, R1);
         long pkg = jdbc.queryForObject(
-                "INSERT INTO package (package_id, name) VALUES ('PKG_A', 'A') RETURNING id", Long.class);
+                "INSERT INTO package (package_id, version, name, release_id) VALUES ('PKG_A', 1, 'A', ?) RETURNING id",
+                Long.class, R1);
         long secondPkg = jdbc.queryForObject(
-                "INSERT INTO package (package_id, name) VALUES ('PKG_B', 'B') RETURNING id", Long.class);
+                "INSERT INTO package (package_id, version, name, release_id) VALUES ('PKG_B', 1, 'B', ?) RETURNING id",
+                Long.class, R1);
         long bundle = jdbc.queryForObject("""
-                INSERT INTO bundle (bundle_id, name, bundle_type) VALUES ('BND_A', 'A', 'PAYMENT') RETURNING id
-                """, Long.class);
+                INSERT INTO bundle (bundle_id, name, bundle_type, release_id) VALUES ('BND_A', 'A', 'PAYMENT', ?)
+                RETURNING id
+                """, Long.class, R1);
         long product = jdbc.queryForObject("""
-                INSERT INTO product (product_id, name, product_type) VALUES ('PO_A', 'A', 'PAYMENT') RETURNING id
-                """, Long.class);
+                INSERT INTO product (product_id, name, product_type, release_id) VALUES ('PO_A', 'A', 'PAYMENT', ?)
+                RETURNING id
+                """, Long.class, R1);
         long packageBundle = jdbc.queryForObject("""
                 INSERT INTO package_bundle
-                    (package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
-                VALUES ('PKG_A', 'BND_A', NULL, true, 1, 1, 1) RETURNING id
-                """, Long.class);
+                    (package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
+                     display_order)
+                VALUES ('PKG_A', ?, 'BND_A', NULL, true, 1, 1, 1) RETURNING id
+                """, Long.class, R1);
         long bundleProduct = jdbc.queryForObject("""
-                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order)
-                VALUES ('PKG_A', 'BND_A', 'PO_A', 1) RETURNING id
-                """, Long.class);
+                INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order)
+                VALUES ('PKG_A', ?, 'BND_A', 'PO_A', 1) RETURNING id
+                """, Long.class, R1);
         long attribute = jdbc.queryForObject("""
-                INSERT INTO product_attribute (product_id, name, value) VALUES ('PO_A', 'RAM', '8 GB') RETURNING id
-                """, Long.class);
+                INSERT INTO product_attribute (product_id, name, value, release_id) VALUES ('PO_A', 'RAM', '8 GB', ?)
+                RETURNING id
+                """, Long.class, R1);
         long price = jdbc.queryForObject("""
                 INSERT INTO product_price (product_id, price_kind, charge_type, amount, currency, valid_from, created_by)
                 VALUES ('PO_A', 'REGULAR', 'ONE_TIME', 100.00, 'INR', now(), 'test') RETURNING id
                 """, Long.class);
 
-        assertThat(List.of(pkg, bundle, product, packageBundle, bundleProduct, attribute, price))
+        assertThat(List.of(release, pkg, bundle, product, packageBundle, bundleProduct, attribute, price))
                 .containsOnly(1_000_000L);
         assertThat(String.valueOf(pkg)).hasSize(7);
         assertThat(secondPkg).isEqualTo(1_000_001L);
@@ -485,8 +658,8 @@ class CatalogPackagesMigrationIntegrationTest {
 
     @Test
     void everyIdSequenceIsLimitedTo1000000Through99999999() {
-        List<String> tables = List.of("package", "bundle", "product", "package_bundle", "bundle_product",
-                "product_attribute", "product_price");
+        List<String> tables = List.of("release", "package", "bundle", "product", "package_bundle",
+                "bundle_product", "product_attribute", "product_price");
         for (String table : tables) {
             Map<String, Object> sequence = jdbc.queryForMap("""
                     SELECT s.start_value, s.min_value, s.max_value, s.increment_by, s.cycle
@@ -524,27 +697,33 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackageBundle("PKG_RANGE", "BND_RANGE", null, true, 1, 1, 1);
 
         for (long outOfRange : new long[] { 999_999L, 100_000_000L }) {
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO release (id, release_id, release_number, file_name, created_by)
+                    VALUES (?, '9.9', 99, 'x.xlsx', 'test')
+                    """, outOfRange), CHECK_VIOLATION, "chk_release_id_range");
             assertRejected(() -> jdbc.update(
-                    "INSERT INTO package (id, package_id, name) VALUES (?, 'PKG_X', 'X')", outOfRange),
-                    CHECK_VIOLATION, "chk_package_id_range");
-            assertRejected(() -> jdbc.update(
-                    "INSERT INTO bundle (id, bundle_id, name, bundle_type) VALUES (?, 'BND_X', 'X', 'PAYMENT')",
-                    outOfRange), CHECK_VIOLATION, "chk_bundle_id_range");
-            assertRejected(() -> jdbc.update(
-                    "INSERT INTO product (id, product_id, name, product_type) VALUES (?, 'PO_X', 'X', 'PAYMENT')",
-                    outOfRange), CHECK_VIOLATION, "chk_product_id_range");
+                    "INSERT INTO package (id, package_id, version, name, release_id) VALUES (?, 'PKG_X', 1, 'X', ?)",
+                    outOfRange, R1), CHECK_VIOLATION, "chk_package_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO bundle (id, bundle_id, name, bundle_type, release_id) VALUES (?, 'BND_X', 'X', 'PAYMENT', ?)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_bundle_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO product (id, product_id, name, product_type, release_id) VALUES (?, 'PO_X', 'X', 'PAYMENT', ?)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_product_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO package_bundle
-                        (id, package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
-                    VALUES (?, 'PKG_RANGE', 'BND_RANGE', NULL, true, 1, 1, 2)
-                    """, outOfRange), CHECK_VIOLATION, "chk_package_bundle_id_range");
+                        (id, package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
+                         display_order)
+                    VALUES (?, 'PKG_RANGE', ?, 'BND_RANGE', NULL, true, 1, 1, 2)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_package_bundle_id_range");
             assertRejected(() -> jdbc.update("""
-                    INSERT INTO bundle_product (id, package_id, bundle_id, product_id, display_order)
-                    VALUES (?, 'PKG_RANGE', 'BND_RANGE', 'PO_RANGE', 1)
-                    """, outOfRange), CHECK_VIOLATION, "chk_bundle_product_id_range");
-            assertRejected(() -> jdbc.update(
-                    "INSERT INTO product_attribute (id, product_id, name, value) VALUES (?, 'PO_RANGE', 'RAM', '8 GB')",
-                    outOfRange), CHECK_VIOLATION, "chk_product_attribute_id_range");
+                    INSERT INTO bundle_product (id, package_id, release_id, bundle_id, product_id, display_order)
+                    VALUES (?, 'PKG_RANGE', ?, 'BND_RANGE', 'PO_RANGE', 1)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_bundle_product_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO product_attribute (id, product_id, name, value, release_id)
+                    VALUES (?, 'PO_RANGE', 'RAM', '8 GB', ?)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_product_attribute_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO product_price
                         (id, product_id, price_kind, charge_type, amount, currency, valid_from, created_by)
@@ -559,30 +738,39 @@ class CatalogPackagesMigrationIntegrationTest {
     void acceptsExplicitIdsAtBothEndsOfTheRangeInEveryTable() {
         long low = 1_000_000L;
         long high = 99_999_999L;
+        // The release inserted before each test already has the generated id 1000000.
+        jdbc.update("""
+                INSERT INTO release (id, release_id, release_number, file_name, created_by)
+                VALUES (?, ?, 1, 'x.xlsx', 'test')
+                """, high, R2);
         for (long id : new long[] { low, high }) {
             String suffix = id == low ? "LOW" : "HIGH";
-            jdbc.update("INSERT INTO package (id, package_id, name) VALUES (?, ?, 'X')", id, "PKG_" + suffix);
-            jdbc.update("INSERT INTO bundle (id, bundle_id, name, bundle_type) VALUES (?, ?, 'X', 'PAYMENT')",
-                    id, "BND_" + suffix);
-            jdbc.update("INSERT INTO product (id, product_id, name, product_type) VALUES (?, ?, 'X', 'PAYMENT')",
-                    id, "PO_" + suffix);
+            jdbc.update("INSERT INTO package (id, package_id, version, name, release_id) VALUES (?, ?, 1, 'X', ?)",
+                    id, "PKG_" + suffix, R1);
+            jdbc.update("""
+                    INSERT INTO bundle (id, bundle_id, name, bundle_type, release_id) VALUES (?, ?, 'X', 'PAYMENT', ?)
+                    """, id, "BND_" + suffix, R1);
+            jdbc.update("""
+                    INSERT INTO product (id, product_id, name, product_type, release_id) VALUES (?, ?, 'X', 'PAYMENT', ?)
+                    """, id, "PO_" + suffix, R1);
         }
         jdbc.update("""
                 INSERT INTO package_bundle
-                    (id, package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
-                VALUES (?, 'PKG_LOW', 'BND_LOW', NULL, true, 1, 1, 1),
-                       (?, 'PKG_LOW', 'BND_HIGH', NULL, true, 1, 1, 2)
-                """, low, high);
+                    (id, package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
+                     display_order)
+                VALUES (?, 'PKG_LOW', ?, 'BND_LOW', NULL, true, 1, 1, 1),
+                       (?, 'PKG_LOW', ?, 'BND_HIGH', NULL, true, 1, 1, 2)
+                """, low, R1, high, R1);
         jdbc.update("""
-                INSERT INTO bundle_product (id, package_id, bundle_id, product_id, display_order)
-                VALUES (?, 'PKG_LOW', 'BND_LOW', 'PO_LOW', 1),
-                       (?, 'PKG_LOW', 'BND_LOW', 'PO_HIGH', 2)
-                """, low, high);
+                INSERT INTO bundle_product (id, package_id, release_id, bundle_id, product_id, display_order)
+                VALUES (?, 'PKG_LOW', ?, 'BND_LOW', 'PO_LOW', 1),
+                       (?, 'PKG_LOW', ?, 'BND_LOW', 'PO_HIGH', 2)
+                """, low, R1, high, R1);
         jdbc.update("""
-                INSERT INTO product_attribute (id, product_id, name, value)
-                VALUES (?, 'PO_LOW', 'RAM', '8 GB'),
-                       (?, 'PO_LOW', 'Storage', '256 GB')
-                """, low, high);
+                INSERT INTO product_attribute (id, product_id, name, value, release_id)
+                VALUES (?, 'PO_LOW', 'RAM', '8 GB', ?),
+                       (?, 'PO_LOW', 'Storage', '256 GB', ?)
+                """, low, R1, high, R1);
         jdbc.update("""
                 INSERT INTO product_price
                     (id, product_id, price_kind, charge_type, amount, currency, valid_from, valid_to, created_by)
@@ -590,7 +778,7 @@ class CatalogPackagesMigrationIntegrationTest {
                        (?, 'PO_LOW', 'REGULAR', 'ONE_TIME', 1.00, 'INR', ?, NULL, 'test')
                 """, low, JAN_1, JAN_20, high, JAN_20);
 
-        for (String table : List.of("package", "bundle", "product", "package_bundle", "bundle_product",
+        for (String table : List.of("release", "package", "bundle", "product", "package_bundle", "bundle_product",
                 "product_attribute", "product_price")) {
             assertThat(count(table + " WHERE id IN (1000000, 99999999)", null))
                     .as("rows with both boundary ids in %s", table).isEqualTo(2);
@@ -598,10 +786,36 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
-    void rejectsUnknownPackageStatus() {
-        assertRejected(() -> jdbc.update(
-                        "INSERT INTO package (package_id, name, status) VALUES ('PKG_X', 'X', 'PUBLISHED')"),
-                CHECK_VIOLATION, "chk_package_status");
+    void aNewReleaseIsADraft() {
+        assertThat(jdbc.queryForObject("SELECT status FROM release WHERE release_id = ?", String.class, R1))
+                .isEqualTo("DRAFT");
+    }
+
+    @Test
+    void rejectsAReleaseWithAnUnknownStatus() {
+        assertRejected(() -> jdbc.update("""
+                INSERT INTO release (release_id, release_number, status, file_name, created_by)
+                VALUES (?, 1, 'PUBLISHED', 'x.xlsx', 'test')
+                """, R2), CHECK_VIOLATION, "chk_release_status");
+    }
+
+    @Test
+    void rejectsTwoReleasesWithTheSameReleaseNumber() {
+        insertRelease(R2, 1);
+
+        assertRejected(() -> insertRelease(R3, 1), UNIQUE_VIOLATION, "uq_release_release_number");
+    }
+
+    @Test
+    void rejectsTwoReleasesWithTheSameReleaseId() {
+        insertRelease(R2, 1);
+
+        assertRejected(() -> insertRelease(R2, 2), UNIQUE_VIOLATION, "uq_release_release_id");
+    }
+
+    @Test
+    void rejectsANegativeReleaseNumber() {
+        assertRejected(() -> insertRelease(R2, -1), CHECK_VIOLATION, "chk_release_release_number");
     }
 
     private void assertRejected(ThrowingCallable insert, String sqlState, String constraint) {
@@ -616,42 +830,66 @@ class CatalogPackagesMigrationIntegrationTest {
                 });
     }
 
+    private void insertRelease(String releaseId, int releaseNumber) {
+        jdbc.update("INSERT INTO release (release_id, release_number, file_name, created_by) VALUES (?, ?, ?, 'test')",
+                releaseId, releaseNumber, "release-" + releaseId + ".xlsx");
+    }
+
+    /** Version 1 of the package, in release R1 and not rolled out. */
     private String insertPackage(String packageId) {
-        jdbc.update("INSERT INTO package (package_id, name) VALUES (?, ?)", packageId, packageId + " name");
+        insertPackageVersion(packageId, 1, R1, null, null);
         return packageId;
     }
 
+    private void insertPackageVersion(String packageId, int version, String releaseId, OffsetDateTime startDate,
+            OffsetDateTime endDate) {
+        jdbc.update("""
+                INSERT INTO package (package_id, version, name, release_id, start_date, end_date)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, packageId, version, packageId + " name", releaseId, startDate, endDate);
+    }
+
     private String insertBundle(String bundleId, String type) {
-        jdbc.update("INSERT INTO bundle (bundle_id, name, bundle_type) VALUES (?, ?, ?)",
-                bundleId, bundleId + " name", type);
+        jdbc.update("INSERT INTO bundle (bundle_id, name, bundle_type, release_id) VALUES (?, ?, ?, ?)",
+                bundleId, bundleId + " name", type, R1);
         return bundleId;
     }
 
     private String insertProduct(String productId, String type) {
-        jdbc.update("INSERT INTO product (product_id, name, product_type) VALUES (?, ?, ?)",
-                productId, productId + " name", type);
+        jdbc.update("INSERT INTO product (product_id, name, product_type, release_id) VALUES (?, ?, ?, ?)",
+                productId, productId + " name", type, R1);
         return productId;
     }
 
     private void insertPackageBundle(String pkg, String bundle, String parent, boolean required,
             int minSelect, Integer maxSelect, int displayOrder) {
+        insertPackageBundle(R1, pkg, bundle, parent, required, minSelect, maxSelect, displayOrder);
+    }
+
+    private void insertPackageBundle(String release, String pkg, String bundle, String parent, boolean required,
+            int minSelect, Integer maxSelect, int displayOrder) {
         jdbc.update("""
                 INSERT INTO package_bundle
-                    (package_id, bundle_id, parent_bundle_id, required, min_select, max_select, display_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, pkg, bundle, parent, required, minSelect, maxSelect, displayOrder);
+                    (package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
+                     display_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, pkg, release, bundle, parent, required, minSelect, maxSelect, displayOrder);
     }
 
     private void insertBundleProduct(String pkg, String bundle, String product, int displayOrder) {
+        insertBundleProduct(R1, pkg, bundle, product, displayOrder);
+    }
+
+    private void insertBundleProduct(String release, String pkg, String bundle, String product, int displayOrder) {
         jdbc.update("""
-                INSERT INTO bundle_product (package_id, bundle_id, product_id, display_order)
-                VALUES (?, ?, ?, ?)
-                """, pkg, bundle, product, displayOrder);
+                INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order)
+                VALUES (?, ?, ?, ?, ?)
+                """, pkg, release, bundle, product, displayOrder);
     }
 
     private void insertAttribute(String product, String name, String value) {
-        jdbc.update("INSERT INTO product_attribute (product_id, name, value) VALUES (?, ?, ?)",
-                product, name, value);
+        jdbc.update("INSERT INTO product_attribute (product_id, name, value, release_id) VALUES (?, ?, ?, ?)",
+                product, name, value, R1);
     }
 
     private void insertPrice(String product, String kind, String chargeType, String amount, Integer installments,
