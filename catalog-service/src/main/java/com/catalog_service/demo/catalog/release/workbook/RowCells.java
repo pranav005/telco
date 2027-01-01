@@ -1,6 +1,7 @@
 package com.catalog_service.demo.catalog.release.workbook;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -18,8 +19,9 @@ import com.catalog_service.demo.catalog.admin.Violation;
 import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLayout;
 
 /**
- * Reads the cells of one data row by column name. A cell that is not text, is missing or doesn't
- * parse adds a {@link Violation} and reads as null, so one pass finds every error.
+ * Reads the cells of one data row by column name. Text columns accept only text cells and number
+ * columns only number cells (section 15). A cell of the wrong kind, a missing cell or a value that
+ * doesn't parse adds a {@link Violation} and reads as null, so one pass finds every error.
  */
 final class RowCells {
 
@@ -45,20 +47,16 @@ final class RowCells {
         return value(column, false);
     }
 
-    Integer integer(String column) {
-        return parse(column, true, Integer::valueOf, "must be a whole number");
-    }
-
-    Integer optionalInteger(String column) {
-        return parse(column, false, Integer::valueOf, "must be a whole number");
-    }
-
-    BigDecimal amount(String column) {
-        return parse(column, true, RowCells::toAmount, "must be a decimal number with at most 2 decimals");
-    }
-
-    Boolean bool(String column) {
-        return parse(column, true, RowCells::toBoolean, "must be true or false");
+    /** The text of a required fixed-value column, which must be one of the layout's choices for it. */
+    String choice(String column) {
+        List<String> allowed = layout.choices().get(column);
+        String rule = allowed.size() == 1 ? "must be " + allowed.get(0) : "must be one of " + allowed;
+        return parse(column, true, value -> {
+            if (!allowed.contains(value)) {
+                throw new IllegalArgumentException(value);
+            }
+            return value;
+        }, rule);
     }
 
     <E extends Enum<E>> E enumValue(String column, Class<E> type, boolean required) {
@@ -71,6 +69,31 @@ final class RowCells {
                 "must be an ISO-8601 instant with an offset, for example 2027-01-15T10:00:00Z");
     }
 
+    Integer integer(String column) {
+        return toInteger(column, number(column, true));
+    }
+
+    Integer optionalInteger(String column) {
+        return toInteger(column, number(column, false));
+    }
+
+    /**
+     * An amount of money. Excel stores a number cell as a binary double; {@link BigDecimal#valueOf}
+     * reads it as the shortest decimal for that double, so 4999.99 reads as 4999.99.
+     */
+    BigDecimal amount(String column) {
+        Double number = number(column, true);
+        if (number == null) {
+            return null;
+        }
+        BigDecimal amount = BigDecimal.valueOf(number);
+        if (amount.stripTrailingZeros().scale() > 2) {
+            error(WorkbookReader.INVALID_VALUE, column, "\"" + amount.toPlainString() + "\" must have at most 2 decimals");
+            return null;
+        }
+        return amount.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
     /** True when no cell of the row's columns has a value. */
     static boolean isBlank(Row row, int columns) {
         for (int i = 0; row != null && i < columns; i++) {
@@ -79,6 +102,11 @@ final class RowCells {
             }
         }
         return true;
+    }
+
+    /** A cell in A1 notation with its sheet, quoted as Excel writes it: {@code 'Bundle Offering'!F7}. */
+    static String reference(String sheet, int rowIndex, int columnIndex) {
+        return new CellReference(sheet, rowIndex, columnIndex, false, false).formatAsString();
     }
 
     private <T> T parse(String column, boolean required, Function<String, T> parser, String rule) {
@@ -94,7 +122,7 @@ final class RowCells {
         }
     }
 
-    /** The trimmed text of a cell, or null when it is empty or not text. */
+    /** The stripped text of a cell, or null when it is empty or not text. */
     private String value(String column, boolean required) {
         Cell cell = row.getCell(layout.column(column));
         if (isEmpty(cell)) {
@@ -110,9 +138,41 @@ final class RowCells {
         return cell.getStringCellValue().strip();
     }
 
+    /** The value of a number cell, or null when it is empty or not a number. */
+    private Double number(String column, boolean required) {
+        Cell cell = row.getCell(layout.column(column));
+        if (isEmpty(cell)) {
+            if (required) {
+                error(WorkbookReader.MISSING_VALUE, column, column + " is required");
+            }
+            return null;
+        }
+        if (cell.getCellType() != CellType.NUMERIC || DateUtil.isCellDateFormatted(cell)) {
+            error(WorkbookReader.NOT_NUMBER_CELL, column, "Excel stored this cell as " + kind(cell) + "; enter a number");
+            return null;
+        }
+        return cell.getNumericCellValue();
+    }
+
+    private Integer toInteger(String column, Double number) {
+        if (number == null) {
+            return null;
+        }
+        String value = "\"" + BigDecimal.valueOf(number).stripTrailingZeros().toPlainString() + "\"";
+        if (number != Math.rint(number)) {
+            error(WorkbookReader.INVALID_VALUE, column, value + " must be a whole number");
+            return null;
+        }
+        if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
+            error(WorkbookReader.INVALID_VALUE, column, value + " must be a whole number from " + Integer.MIN_VALUE
+                    + " to " + Integer.MAX_VALUE);
+            return null;
+        }
+        return number.intValue();
+    }
+
     private void error(String rule, String column, String message) {
-        String cell = CellReference.convertNumToColString(layout.column(column)) + rowNumber();
-        errors.add(new Violation(rule, layout.name() + "!" + cell, message));
+        errors.add(new Violation(rule, reference(layout.name(), row.getRowNum(), layout.column(column)), message));
     }
 
     static boolean isEmpty(Cell cell) {
@@ -122,26 +182,11 @@ final class RowCells {
 
     private static String kind(Cell cell) {
         return switch (cell.getCellType()) {
+            case STRING -> "text";
             case NUMERIC -> DateUtil.isCellDateFormatted(cell) ? "a date" : "a number";
             case BOOLEAN -> "a boolean";
             case FORMULA -> "a formula";
             default -> "an error value";
-        };
-    }
-
-    private static BigDecimal toAmount(String value) {
-        BigDecimal amount = new BigDecimal(value);
-        if (amount.stripTrailingZeros().scale() > 2) {
-            throw new IllegalArgumentException("more than 2 decimals");
-        }
-        return amount;
-    }
-
-    private static Boolean toBoolean(String value) {
-        return switch (value) {
-            case "true" -> true;
-            case "false" -> false;
-            default -> throw new IllegalArgumentException(value);
         };
     }
 }

@@ -40,7 +40,7 @@ public final class WorkbookTemplate {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             CellStyle text = workbook.createCellStyle();
             text.setDataFormat(workbook.createDataFormat().getFormat("@"));
-            writeInstructions(workbook.createSheet(WorkbookLayout.INSTRUCTIONS));
+            writeInstructions(workbook.createSheet(WorkbookLayout.README));
             for (SheetLayout layout : WorkbookLayout.SHEETS) {
                 writeHeaders(workbook.createSheet(layout.name()), layout.columns(), text);
             }

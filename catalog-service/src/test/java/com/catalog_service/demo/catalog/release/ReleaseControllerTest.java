@@ -38,8 +38,8 @@ class ReleaseControllerTest {
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(body))) {
             List<String> sheetNames = new ArrayList<>();
             workbook.forEach(sheet -> sheetNames.add(sheet.getSheetName()));
-            assertThat(sheetNames).containsExactlyInAnyOrder("instructions", "packages", "products", "attributes",
-                    "prices", "bundles", "bundle_items");
+            assertThat(sheetNames).containsExactly("README", "Offering", "Bundle Offering", "Product Offering",
+                    "Product Attributes", "Pricing", "Product Offering Price");
             TestWorkbook.DOC_SHEETS.forEach((name, headers) -> assertThat(headers(workbook.getSheet(name))).as(name)
                     .isEqualTo(headers));
         }
