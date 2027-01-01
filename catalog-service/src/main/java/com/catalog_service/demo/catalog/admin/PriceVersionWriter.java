@@ -11,8 +11,8 @@ import com.catalog_service.demo.catalog.repository.ProductPriceRepository;
 
 /**
  * Stores a price version the way section 9 of docs/catalog-redesign.md applies it, for the price
- * API and for package definitions alike. Callers check the rules first and run inside their
- * transaction, holding the product's lock or having just created the product.
+ * API and for the prices of an uploaded release (section 15) alike. Callers check the rules first
+ * and run inside their transaction, holding the product's lock or having just created the product.
  */
 @Component
 public class PriceVersionWriter {

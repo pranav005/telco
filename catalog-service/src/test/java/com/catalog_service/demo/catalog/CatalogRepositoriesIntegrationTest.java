@@ -436,7 +436,7 @@ class CatalogRepositoriesIntegrationTest {
         assertThat(release.getCancelledAt()).isNull();
         assertThat(release.getId()).isBetween(1_000_000L, 99_999_999L);
 
-        // Nothing sets the dates yet (rollout is step 6), so they are written with plain SQL.
+        // Nothing sets the dates yet (rollout is step 7), so they are written with plain SQL.
         jdbc.update("UPDATE package SET start_date = ?, end_date = ?", Timestamp.from(JAN_1), Timestamp.from(JAN_20));
 
         CatalogPackage version = packages.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", "1.1").orElseThrow();

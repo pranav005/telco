@@ -14,9 +14,9 @@ import com.catalog_service.demo.catalog.model.UsageUnit;
 
 /**
  * The rules of a new price version (docs/catalog-redesign.md, sections 8 and 9), shared by
- * {@code POST /admin/products/{productId}/prices} and package definitions so both report the same
- * rule codes. Field names are prefixed with {@code fieldPrefix}, so a definition can point at
- * {@code products[1].prices[0].validFrom} where the price API points at {@code validFrom}.
+ * {@code POST /admin/products/{productId}/prices} and the {@code Pricing} rows of an uploaded
+ * release (section 15) so both report the same rule codes. Field names are prefixed with
+ * {@code fieldPrefix}; the price API passes an empty prefix, so it points at {@code validFrom}.
  */
 public final class PriceRules {
 
