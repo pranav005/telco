@@ -835,7 +835,7 @@ review on its own.
    because products now come only from releases. Tests:
    constraint tests that insert two live versions of a package, two open versions, a tree row
    that points at another version's bundle, and a row with `end_date` before `start_date`, and
-   expect the database to reject each.
+   expect the database to reject each. (Done.)
 5. **The workbook's fields in the schema and the price API**: change `V4` to section 5:
    `package.in_sales` and `package.subscription_type`; drop `package_bundle.required` (a bundle
    is required when `min_select` is at least 1); `product_price` gains `charge_id`, the charge
@@ -845,7 +845,7 @@ review on its own.
    terms in the body, versioning and overlap per charge, `422 INVALID_CHARGE_TERMS` replacing
    `ONE_TIME_WITH_INSTALLMENTS`, `422 UNKNOWN_CHARGE`, `409 CHARGE_TERMS_DIFFER`). Tests:
    constraint tests for each new `CHECK`, two charges of one product with overlapping regular
-   prices are accepted, and the price API cases per charge.
+   prices are accepted, and the price API cases per charge. (Done.)
 6. **Upload a release** (section 15): the template download, `POST /admin/releases` and
    `PUT /admin/releases/{releaseId}/workbook`, dry run, the release report. Tests: a workbook
    creates the iPhone package as a `DRAFT` release that `GET /packages` doesn't show; every error
