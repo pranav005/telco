@@ -140,8 +140,9 @@ public final class WorkbookReader {
         boolean ok = true;
         for (int i = 0; i < width; i++) {
             String want = i < expected.size() ? expected.get(i) : "";
-            String got = header == null ? "" : formatter.formatCellValue(header.getCell(i)).strip();
-            if (!got.equals(want)) {
+            String got = header == null ? "" : formatter.formatCellValue(header.getCell(i));
+            boolean noExtraHeader = want.isEmpty() && got.isBlank();
+            if (!noExtraHeader && !got.equals(want)) {
                 String cell = RowCells.reference(layout.name(), 0, i);
                 errors.add(new Violation(BAD_HEADER, cell, headerMessage(want, got)));
                 ok = false;

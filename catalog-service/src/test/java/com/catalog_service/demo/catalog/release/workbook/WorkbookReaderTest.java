@@ -457,6 +457,23 @@ class WorkbookReaderTest {
     }
 
     @Test
+    void aHeaderWithATrailingSpaceIsNotTheColumnName() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("Offering!D1").setCellValue("name ");
+
+        assertThat(errors(workbook.bytes()))
+                .containsExactly(new Violation("BAD_HEADER", "Offering!D1", "must be name, not \"name \""));
+    }
+
+    @Test
+    void aBlankCellRightOfTheLastHeaderIsNotAHeader() {
+        TestWorkbook workbook = iphone();
+        workbook.cell("'Product Attributes'!D1").setCellValue("  ");
+
+        assertThat(WorkbookReader.read(workbook.bytes())).isEqualTo(WorkbookReader.read(iphone().bytes()));
+    }
+
+    @Test
     void anExtraColumnIsReportedAtItsHeaderCell() {
         TestWorkbook workbook = iphone();
         workbook.cell("'Product Attributes'!D1").setCellValue("unit");
