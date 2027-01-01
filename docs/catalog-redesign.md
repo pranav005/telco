@@ -173,7 +173,8 @@ numeric ids, so every table reads directly without joins (`package_bundle` holds
 `PKG_IPHONE_17_BLUE`, `1.3`, `BND_PAYMENT_OPTIONS`). Business IDs are permanent
 once rolled out: orders and events hold copies, and every catalog row that references an ID
 would have to change with it. A business ID can't be renamed: if one is mistyped, cancel its
-release before rollout, which deletes it; after rollout the mistyped item stays, unused by later versions.
+release before rollout, which deletes it; after rollout the mistyped item stays, unused by later
+versions.
 Enumerations are `varchar` with a `CHECK`, matching how `orders.status` is stored. Eight tables
 in total: `release` and seven catalog model tables, six with the release columns below plus
 `product_price`.
@@ -184,8 +185,8 @@ Six catalog model tables (`package`, `bundle`, `product`, `package_bundle`, `bun
 `product_attribute`) have these three columns. `product_price` has its own validity dates
 (`valid_from`, `valid_to`, section 9) and no release columns: its rows are reached only through
 their product, so they are invisible until the product is rolled out and hidden again once it
-ends. Deleting a product, which only a draft re-upload or a cancel does (section 6), deletes its attributes
-and prices with it.
+ends. Deleting a product, which only a draft re-upload or a cancel does (section 6), deletes its
+attributes and prices with it.
 
 ```sql
 release_id    varchar(16) NOT NULL REFERENCES release (release_id)
@@ -198,8 +199,8 @@ CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
 A row is **live** at instant `t` when `start_date <= t AND (end_date IS NULL OR end_date > t)`;
 a row whose `start_date` is null is never live. Every customer-facing read applies this to every
 table it reads (section 7), with `t = now()` unless the request gives another instant (section
-10). Rows are never updated otherwise: rollout sets `start_date`, and rollout of a newer version of a
-package (on the old version's package and tree rows) or a retire sets `end_date` (section 6).
+10). Rows are never updated otherwise: rollout sets `start_date`, and rollout of a newer version
+of a package (on the old version's package and tree rows) or a retire sets `end_date` (section 6).
 Nothing in this implementation sets `end_date` on `bundle`, `product` or `product_attribute`
 rows; it is there for ending a product everywhere later (section 14). Rows of a release that was
 never rolled out are deleted by a re-upload or a cancel instead (section 6).
@@ -779,9 +780,10 @@ review on its own.
    overlap per kind (`PRICE_OVERLAP`, `SALE_OVERLAP`); the `NO_REGULAR_PRICE_AFTER_SALE` warning;
    a repository lookup of the price in effect at an instant. (Done.)
 4. **Releases in the schema**: change `V4` to section 5: the `release` table, the release columns
-   on every catalog model table, package versions and the new keys; drop `package.status`,
-   `activated_at`, `updated_at` and `product.is_active`. Update the entities and repositories,
-   and remove `POST /admin/products`, because products now come only from releases. Tests:
+   on the six catalog model tables listed in section 5 (not `product_price`), package versions
+   and the new keys; drop `package.status`, `activated_at`, `updated_at` and
+   `product.is_active`. Update the entities and repositories, and remove `POST /admin/products`,
+   because products now come only from releases. Tests:
    constraint tests that insert two live versions of a package, two open versions, a tree row
    that points at another version's bundle, and a row with `end_date` before `start_date`, and
    expect the database to reject each.
