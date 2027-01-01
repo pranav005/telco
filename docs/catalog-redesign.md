@@ -605,7 +605,7 @@ for now (section 14), but everything lives under `/admin` so it can be added in 
 | `GET /admin/releases/template` | Download the empty workbook template | |
 | `GET /admin/packages/{packageId}/export.xlsx` | Export a package's live version as a workbook in the template format, to edit into the next release | `404` when it has no live version |
 | `POST /admin/packages/{packageId}/retire` | Stop selling: end the live version (section 6) | `404` when it has no live version |
-| `POST /admin/products/{productId}/prices` | Add a price version of one charge of the product: `chargeId`, the charge's terms (`chargeType`; `period`, `periodLength` and optional `paymentCount` for `RECURRING`; `usageUnit` for `USAGE`), `amount`, `currency`, optional `validFrom` (default now) and optional `validTo`. The kind is inferred: with `validTo` it is a `SALE`, without it a `REGULAR` price. A regular price closes the charge's open-ended regular price at `validFrom`; a sale changes nothing stored. The `201` response carries `kind` and a `warnings` list (always present, empty when there is nothing to report), in the same shape as error violations | PAYMENT products only; the terms fit the charge type, as the table's checks in section 5 require (`422 INVALID_CHARGE_TERMS`); the product already has the charge, because a product's charges are set by the release that creates it (`422 UNKNOWN_CHARGE`); `validFrom` not in the past (`422 VALID_FROM_IN_PAST`); `422` rules are checked before conflicts; the charge keeps its terms (`409 CHARGE_TERMS_DIFFER`); no overlap within a charge and kind (database): `409 PRICE_OVERLAP` for a regular price, `409 SALE_OVERLAP` for a sale. Warning, not an error: a sale with no regular price in effect at its `valid_to` gets `NO_REGULAR_PRICE_AFTER_SALE` (field `validTo`) |
+| `POST /admin/products/{productId}/prices` | Add a price version of one charge of the product: `chargeId`, the charge's terms (`chargeType`; `period`, `periodLength` and optional `paymentCount` for `RECURRING`; `usageUnit` for `USAGE`), `amount`, `currency`, optional `validFrom` (default now) and optional `validTo`. The kind is inferred: with `validTo` it is a `SALE`, without it a `REGULAR` price. A regular price closes the charge's open-ended regular price at `validFrom`; a sale changes nothing stored. The `201` response carries `kind` and a `warnings` list (always present, empty when there is nothing to report), in the same shape as error violations | PAYMENT products only; the terms fit the charge type, as the table's checks in section 5 require (`422 INVALID_CHARGE_TERMS`, which replaces today's `ONE_TIME_WITH_INSTALLMENTS` in step 5); the product already has the charge, because a product's charges are set by the release that creates it (`422 UNKNOWN_CHARGE`); `validFrom` not in the past (`422 VALID_FROM_IN_PAST`); `validTo` after the effective `validFrom` (`422 VALID_TO_NOT_AFTER_VALID_FROM`, field `validTo`); `422` rules are checked before conflicts; the charge keeps its terms (`409 CHARGE_TERMS_DIFFER`); no overlap within a charge and kind (database): `409 PRICE_OVERLAP` for a regular price, `409 SALE_OVERLAP` for a sale. Warning, not an error: a sale with no regular price in effect at its `valid_to` gets `NO_REGULAR_PRICE_AFTER_SALE` (field `validTo`) |
 
 Packages, bundles and products have no create or edit endpoints: they come only from releases.
 The price endpoint is the one change outside releases, because prices are versioned by their own
@@ -634,7 +634,7 @@ until step 11 removes them.
 - **A version may not start in the past**, so stored history can't be rewritten quietly.
   `valid_from` is optional and defaults to now (server time, whole microseconds); an earlier
   `valid_from` is rejected with `422 VALID_FROM_IN_PAST`. `valid_to` must still be after the
-  effective `valid_from`.
+  effective `valid_from` (`422 VALID_TO_NOT_AFTER_VALID_FROM`).
 - **Overlap is checked per kind.** The `EXCLUDE` constraint allows at most one `REGULAR` and at
   most one `SALE` price per charge of a product at any instant; a sale overlapping a regular price is the
   normal case. Overlapping regular prices are `409 PRICE_OVERLAP`, overlapping sales
@@ -842,8 +842,8 @@ review on its own.
    types `RECURRING` and `USAGE` with `period`, `period_length`, `payment_count` (replacing
    `installments`) and `usage_unit`, and the `EXCLUDE` constraint per charge. Update the entities,
    the publish rules and `POST /admin/products/{productId}/prices` (`chargeId` and the charge's
-   terms in the body, versioning and overlap per charge, `422 UNKNOWN_CHARGE`,
-   `409 CHARGE_TERMS_DIFFER`). Tests:
+   terms in the body, versioning and overlap per charge, `422 INVALID_CHARGE_TERMS` replacing
+   `ONE_TIME_WITH_INSTALLMENTS`, `422 UNKNOWN_CHARGE`, `409 CHARGE_TERMS_DIFFER`). Tests:
    constraint tests for each new `CHECK`, two charges of one product with overlapping regular
    prices are accepted, and the price API cases per charge.
 6. **Upload a release** (section 15): the template download, `POST /admin/releases` and
@@ -1053,7 +1053,7 @@ written.
      under two bundles that one package both uses; a bundle's `max_select` below its
      `min_select` (`S3`); a publish rule S1, S2, S4, S5 or S7-S10 (S6 runs at rollout, section 6);
      a `Pricing` row that fails a check of `POST /admin/products/{productId}/prices`
-     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST`); two
+     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST`, `VALID_TO_NOT_AFTER_VALID_FROM`); two
      regular rows of one charge that start at the same `valid_from` (`PRICE_OVERLAP`) or two
      sales of one charge that overlap (`SALE_OVERLAP`).
    - `409`: a package's `version` is not greater than its stored versions
