@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTDataValidation;
 
 /** The release workbook template (docs/catalog-redesign.md, section 15). */
 class WorkbookTemplateTest {
@@ -48,11 +50,13 @@ class WorkbookTemplateTest {
     void theReadmeSheetComesFirstAndDescribesEverySheet() throws IOException {
         try (XSSFWorkbook workbook = template()) {
             Sheet readme = workbook.getSheetAt(0);
-            StringBuilder text = new StringBuilder();
-            readme.forEach(row -> row.forEach(cell -> text.append(cell.getStringCellValue()).append('\n')));
+            List<String> lines = new ArrayList<>();
+            readme.forEach(row -> row.forEach(cell -> lines.add(cell.getStringCellValue())));
 
             assertThat(readme.getSheetName()).isEqualTo("README");
-            TestWorkbook.DOC_SHEETS.keySet().forEach(name -> assertThat(text).contains(name + ":"));
+            // startsWith, not contains: "Bundle Offering:" contains "Offering:".
+            TestWorkbook.DOC_SHEETS.keySet().forEach(name ->
+                    assertThat(lines).as(name).anyMatch(line -> line.startsWith(name + ":")));
         }
     }
 
@@ -95,6 +99,13 @@ class WorkbookTemplateTest {
                 }
 
                 assertThat(dropdowns).as(name).isEqualTo(expected);
+                // OOXML showDropDown="1" hides the in-cell arrow (POI's setter reads the other way), so it must be off.
+                CTDataValidation[] xmlValidations = sheet.getCTWorksheet().isSetDataValidations()
+                        ? sheet.getCTWorksheet().getDataValidations().getDataValidationArray()
+                        : new CTDataValidation[0];
+                for (CTDataValidation xml : xmlValidations) {
+                    assertThat(xml.getShowDropDown()).as(name + " shows the dropdown arrow").isFalse();
+                }
             });
         }
     }
