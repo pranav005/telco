@@ -22,6 +22,11 @@ public class AdminApiException extends RuntimeException {
         this.violations = List.copyOf(violations);
     }
 
+    /** 400: a malformed request, every problem listed. */
+    public static AdminApiException badRequest(String message, List<Violation> violations) {
+        return new AdminApiException(HttpStatus.BAD_REQUEST, AdminExceptionHandler.BAD_REQUEST, message, violations);
+    }
+
     /** 404: the request names something that does not exist. */
     public static AdminApiException notFound(String message, Violation violation) {
         return new AdminApiException(HttpStatus.NOT_FOUND, NOT_FOUND, message, List.of(violation));
