@@ -551,6 +551,32 @@ class CatalogPackagesMigrationIntegrationTest {
                 FOREIGN_KEY_VIOLATION, "fk_package_release");
     }
 
+    @Test
+    void rejectsABundleWhoseReleaseDoesNotExist() {
+        assertRejected(() -> jdbc.update(
+                        "INSERT INTO bundle (bundle_id, name, bundle_type, release_id) VALUES (?, ?, ?, ?)",
+                        "BND_PAYMENT_OPTIONS", "Payment options", "PAYMENT", "9.9"),
+                FOREIGN_KEY_VIOLATION, "fk_bundle_release");
+    }
+
+    @Test
+    void rejectsAProductWhoseReleaseDoesNotExist() {
+        assertRejected(() -> jdbc.update(
+                        "INSERT INTO product (product_id, name, product_type, release_id) VALUES (?, ?, ?, ?)",
+                        "PO_12_IPHONE_17", "12 months", "PAYMENT", "9.9"),
+                FOREIGN_KEY_VIOLATION, "fk_product_release");
+    }
+
+    @Test
+    void rejectsAnAttributeWhoseReleaseDoesNotExist() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> jdbc.update(
+                        "INSERT INTO product_attribute (product_id, name, value, release_id) VALUES (?, ?, ?, ?)",
+                        po12, "Term", "12 months", "9.9"),
+                FOREIGN_KEY_VIOLATION, "fk_product_attribute_release");
+    }
+
     // Every table with release columns has the same CHECK, so it is broken once in each.
     @Test
     void rejectsAnEndDateBeforeTheStartDateInEveryTableWithReleaseColumns() {
