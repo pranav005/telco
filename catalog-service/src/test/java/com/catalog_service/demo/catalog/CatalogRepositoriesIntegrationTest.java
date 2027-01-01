@@ -33,6 +33,7 @@ import com.catalog_service.demo.catalog.model.CatalogBundle;
 import com.catalog_service.demo.catalog.model.CatalogPackage;
 import com.catalog_service.demo.catalog.model.CatalogProduct;
 import com.catalog_service.demo.catalog.model.CatalogProductType;
+import com.catalog_service.demo.catalog.model.ChargePeriod;
 import com.catalog_service.demo.catalog.model.ChargeType;
 import com.catalog_service.demo.catalog.model.PackageBundle;
 import com.catalog_service.demo.catalog.model.ProductAttribute;
@@ -41,6 +42,8 @@ import com.catalog_service.demo.catalog.model.ProductPrice;
 import com.catalog_service.demo.catalog.model.ProductSelection;
 import com.catalog_service.demo.catalog.model.Release;
 import com.catalog_service.demo.catalog.model.ReleaseStatus;
+import com.catalog_service.demo.catalog.model.SubscriptionType;
+import com.catalog_service.demo.catalog.model.UsageUnit;
 import com.catalog_service.demo.catalog.repository.BundleProductRepository;
 import com.catalog_service.demo.catalog.repository.CatalogBundleRepository;
 import com.catalog_service.demo.catalog.repository.CatalogPackageRepository;
@@ -125,15 +128,15 @@ class CatalogRepositoriesIntegrationTest {
 
     @Test
     void savesAndReloadsTheIphoneExample() {
-        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", R1));
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", true, SubscriptionType.DEVICE, R1));
         bundles.saveAll(List.of(
                 new CatalogBundle("BND_IPHONE_17_BLUE_SPEC", "iPhone 17 Blue", BundleType.SPECIFICATION, R1),
                 new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT, R1),
                 new CatalogBundle("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE, R1)));
         packageBundles.saveAll(List.of(
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_IPHONE_17_BLUE_SPEC", null, true, 1, 1, 1),
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2),
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_DEVICE_INSURANCE", null, false, 1, 1, 3)));
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_IPHONE_17_BLUE_SPEC", null, 1, 1, 1),
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_PAYMENT_OPTIONS", null, 1, 1, 2),
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_DEVICE_INSURANCE", null, 0, 1, 3)));
         products.saveAll(List.of(
                 new CatalogProduct("SPEC_IPHONE_17_BLUE", "iPhone 17 Blue", CatalogProductType.SPECIFICATION, R1),
                 new CatalogProduct("PO_OTC_IPHONE_17", "One-time payment", CatalogProductType.PAYMENT, R1),
@@ -153,14 +156,18 @@ class CatalogRepositoriesIntegrationTest {
                 new ProductAttribute("SPEC_IPHONE_17_BLUE", "Storage", "256 GB", R1),
                 new ProductAttribute("SPEC_IPHONE_17_BLUE", "imageUrl", "https://cdn.example/iphone17-blue.png", R1)));
         prices.saveAll(List.of(
-                price("PO_OTC_IPHONE_17", PriceKind.REGULAR, ChargeType.ONE_TIME, "79900.00", null, JAN_1, null),
-                price("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "7000.00", 12, JAN_1, null),
-                price("PO_24_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "3700.00", 24, JAN_1, null),
-                price("PO_36_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "2600.00", 36, JAN_1, null),
-                price("PO_INS_MONTHLY_IP17", PriceKind.REGULAR, ChargeType.MONTHLY, "299.00", null, JAN_1, null)));
+                new ProductPrice("PO_OTC_IPHONE_17", "CHG_OTC_IPHONE_17", PriceKind.REGULAR, ChargeType.ONE_TIME, null,
+                        null, null, null, new BigDecimal("79900.00"), "INR", JAN_1, null, "test"),
+                monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, "7000.00", 12, JAN_1, null),
+                monthly("PO_24_IPHONE_17", "CHG_24_IPHONE_17", PriceKind.REGULAR, "3700.00", 24, JAN_1, null),
+                monthly("PO_36_IPHONE_17", "CHG_36_IPHONE_17", PriceKind.REGULAR, "2600.00", 36, JAN_1, null),
+                monthly("PO_INS_MONTHLY_IP17", "CHG_INS_MONTHLY_IP17", PriceKind.REGULAR, "299.00", null, JAN_1,
+                        null)));
 
         CatalogPackage pkg = packages.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", R1).orElseThrow();
         assertThat(pkg.getName()).isEqualTo("iPhone 17 Blue");
+        assertThat(pkg.isInSales()).isTrue();
+        assertThat(pkg.getSubscriptionType()).isEqualTo(SubscriptionType.DEVICE);
         assertThat(pkg.getCreatedAt()).isNotNull();
 
         assertThat(bundles.findAll())
@@ -173,12 +180,12 @@ class CatalogRepositoriesIntegrationTest {
 
         assertThat(packageBundles.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", R1))
                 .extracting(PackageBundle::getPackageId, PackageBundle::getBundleId, PackageBundle::getParentBundleId,
-                        PackageBundle::isRequired, PackageBundle::getMinSelect, PackageBundle::getMaxSelect,
+                        PackageBundle::getMinSelect, PackageBundle::getMaxSelect,
                         PackageBundle::getDisplayOrder)
                 .containsExactlyInAnyOrder(
-                        tuple("PKG_IPHONE_17_BLUE", "BND_IPHONE_17_BLUE_SPEC", null, true, 1, 1, 1),
-                        tuple("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2),
-                        tuple("PKG_IPHONE_17_BLUE", "BND_DEVICE_INSURANCE", null, false, 1, 1, 3));
+                        tuple("PKG_IPHONE_17_BLUE", "BND_IPHONE_17_BLUE_SPEC", null, 1, 1, 1),
+                        tuple("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", null, 1, 1, 2),
+                        tuple("PKG_IPHONE_17_BLUE", "BND_DEVICE_INSURANCE", null, 0, 1, 3));
 
         List<BundleProduct> placements = bundleProducts.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", R1);
         assertThat(placements)
@@ -215,26 +222,29 @@ class CatalogRepositoriesIntegrationTest {
 
         List<ProductPrice> reloaded = prices.findByProductIdIn(productIds);
         assertThat(reloaded)
-                .extracting(ProductPrice::getProductId, ProductPrice::getKind, ProductPrice::getChargeType,
-                        ProductPrice::getAmount, ProductPrice::getCurrency, ProductPrice::getInstallments,
-                        ProductPrice::getValidFrom, ProductPrice::getValidTo, ProductPrice::getCreatedBy)
+                .extracting(ProductPrice::getProductId, ProductPrice::getChargeId, ProductPrice::getKind,
+                        ProductPrice::getChargeType, ProductPrice::getPeriod, ProductPrice::getPeriodLength,
+                        ProductPrice::getPaymentCount, ProductPrice::getUsageUnit, ProductPrice::getAmount,
+                        ProductPrice::getCurrency, ProductPrice::getValidFrom, ProductPrice::getValidTo,
+                        ProductPrice::getCreatedBy)
                 .containsExactlyInAnyOrder(
-                        tuple("PO_OTC_IPHONE_17", PriceKind.REGULAR, ChargeType.ONE_TIME, new BigDecimal("79900.00"), "INR", null,
-                                JAN_1, null, "test"),
-                        tuple("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, new BigDecimal("7000.00"), "INR", 12,
-                                JAN_1, null, "test"),
-                        tuple("PO_24_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, new BigDecimal("3700.00"), "INR", 24,
-                                JAN_1, null, "test"),
-                        tuple("PO_36_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, new BigDecimal("2600.00"), "INR", 36,
-                                JAN_1, null, "test"),
-                        tuple("PO_INS_MONTHLY_IP17", PriceKind.REGULAR, ChargeType.MONTHLY, new BigDecimal("299.00"), "INR", null,
-                                JAN_1, null, "test"));
+                        tuple("PO_OTC_IPHONE_17", "CHG_OTC_IPHONE_17", PriceKind.REGULAR, ChargeType.ONE_TIME, null,
+                                null, null, null, new BigDecimal("79900.00"), "INR", JAN_1, null, "test"),
+                        tuple("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, ChargeType.RECURRING,
+                                ChargePeriod.MONTH, 1, 12, null, new BigDecimal("7000.00"), "INR", JAN_1, null, "test"),
+                        tuple("PO_24_IPHONE_17", "CHG_24_IPHONE_17", PriceKind.REGULAR, ChargeType.RECURRING,
+                                ChargePeriod.MONTH, 1, 24, null, new BigDecimal("3700.00"), "INR", JAN_1, null, "test"),
+                        tuple("PO_36_IPHONE_17", "CHG_36_IPHONE_17", PriceKind.REGULAR, ChargeType.RECURRING,
+                                ChargePeriod.MONTH, 1, 36, null, new BigDecimal("2600.00"), "INR", JAN_1, null, "test"),
+                        tuple("PO_INS_MONTHLY_IP17", "CHG_INS_MONTHLY_IP17", PriceKind.REGULAR, ChargeType.RECURRING,
+                                ChargePeriod.MONTH, 1, null, null, new BigDecimal("299.00"), "INR", JAN_1, null,
+                                "test"));
         assertThat(reloaded).allSatisfy(p -> {
             assertThat(p.getId()).isNotNull();
             assertThat(p.getCreatedAt()).isNotNull();
         });
         assertThat(jdbc.queryForList("SELECT DISTINCT charge_type FROM product_price", String.class))
-                .containsExactlyInAnyOrder("ONE_TIME", "MONTHLY");
+                .containsExactlyInAnyOrder("ONE_TIME", "RECURRING");
         assertThat(jdbc.queryForList("SELECT DISTINCT price_kind FROM product_price", String.class))
                 .containsExactly("REGULAR");
 
@@ -254,16 +264,16 @@ class CatalogRepositoriesIntegrationTest {
 
     @Test
     void savesAndReloadsANestedBundleWithItsParent() {
-        packages.save(new CatalogPackage("PKG_EXAMPLE", 1, "Example", R1));
+        packages.save(new CatalogPackage("PKG_EXAMPLE", 1, "Example", true, SubscriptionType.DEVICE, R1));
         bundles.saveAll(List.of(
                 new CatalogBundle("BND_PROTECTION", "Protection", BundleType.SERVICE, R1),
                 new CatalogBundle("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE, R1),
                 new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT, R1)));
         packageBundles.saveAll(List.of(
-                new PackageBundle("PKG_EXAMPLE", R1, "BND_PROTECTION", null, false, 1, null, 1),
-                new PackageBundle("PKG_EXAMPLE", R1, "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2)));
+                new PackageBundle("PKG_EXAMPLE", R1, "BND_PROTECTION", null, 0, null, 1),
+                new PackageBundle("PKG_EXAMPLE", R1, "BND_PAYMENT_OPTIONS", null, 1, 1, 2)));
         packageBundles.save(
-                new PackageBundle("PKG_EXAMPLE", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", false, 1, 1, 1));
+                new PackageBundle("PKG_EXAMPLE", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1));
         products.saveAll(List.of(
                 new CatalogProduct("SRV_SCREEN_REPLACEMENT", "Screen replacement", CatalogProductType.SERVICE, R1),
                 new CatalogProduct("PO_INS_MONTHLY", "Monthly insurance", CatalogProductType.PAYMENT, R1)));
@@ -272,23 +282,23 @@ class CatalogRepositoriesIntegrationTest {
                 new BundleProduct("PKG_EXAMPLE", R1, "BND_DEVICE_INSURANCE", "PO_INS_MONTHLY", 1)));
         // A closed price version followed by the open-ended current one.
         prices.saveAll(List.of(
-                price("PO_INS_MONTHLY", PriceKind.REGULAR, ChargeType.MONTHLY, "349.50", null, JAN_1, JAN_15_10H),
-                price("PO_INS_MONTHLY", PriceKind.REGULAR, ChargeType.MONTHLY, "299.00", null, JAN_15_10H, null)));
+                monthly("PO_INS_MONTHLY", "CHG_INS_MONTHLY", PriceKind.REGULAR, "349.50", null, JAN_1, JAN_15_10H),
+                monthly("PO_INS_MONTHLY", "CHG_INS_MONTHLY", PriceKind.REGULAR, "299.00", null, JAN_15_10H, null)));
 
         assertThat(packageBundles.findByPackageIdAndReleaseId("PKG_EXAMPLE", R1))
-                .extracting(PackageBundle::getBundleId, PackageBundle::getParentBundleId, PackageBundle::isRequired,
+                .extracting(PackageBundle::getBundleId, PackageBundle::getParentBundleId,
                         PackageBundle::getMinSelect, PackageBundle::getMaxSelect, PackageBundle::getDisplayOrder)
                 .containsExactlyInAnyOrder(
-                        tuple("BND_PROTECTION", null, false, 1, null, 1),
-                        tuple("BND_DEVICE_INSURANCE", "BND_PROTECTION", false, 1, 1, 1),
-                        tuple("BND_PAYMENT_OPTIONS", null, true, 1, 1, 2));
+                        tuple("BND_PROTECTION", null, 0, null, 1),
+                        tuple("BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1),
+                        tuple("BND_PAYMENT_OPTIONS", null, 1, 1, 2));
         assertThat(bundleProducts.findByPackageIdAndReleaseId("PKG_EXAMPLE", R1))
                 .extracting(BundleProduct::getBundleId, BundleProduct::getProductId, BundleProduct::getDisplayOrder)
                 .containsExactlyInAnyOrder(
                         tuple("BND_PROTECTION", "SRV_SCREEN_REPLACEMENT", 2),
                         tuple("BND_DEVICE_INSURANCE", "PO_INS_MONTHLY", 1));
         assertThat(prices.findByProductIdIn(List.of("PO_INS_MONTHLY")))
-                .extracting(ProductPrice::getAmount, ProductPrice::getInstallments, ProductPrice::getValidFrom,
+                .extracting(ProductPrice::getAmount, ProductPrice::getPaymentCount, ProductPrice::getValidFrom,
                         ProductPrice::getValidTo)
                 .containsExactlyInAnyOrder(
                         tuple(new BigDecimal("349.50"), null, JAN_1, JAN_15_10H),
@@ -297,13 +307,13 @@ class CatalogRepositoriesIntegrationTest {
 
     @Test
     void aProductPlacementKeepsItsSelectionThroughTheRepository() {
-        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", R1));
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", true, SubscriptionType.DEVICE, R1));
         bundles.saveAll(List.of(
                 new CatalogBundle("BND_IPHONE_17_BLUE_SPEC", "iPhone 17 Blue", BundleType.SPECIFICATION, R1),
                 new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT, R1)));
         packageBundles.saveAll(List.of(
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_IPHONE_17_BLUE_SPEC", null, true, 1, 1, 1),
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2)));
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_IPHONE_17_BLUE_SPEC", null, 1, 1, 1),
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_PAYMENT_OPTIONS", null, 1, 1, 2)));
         products.saveAll(List.of(
                 new CatalogProduct("SPEC_IPHONE_17_BLUE", "iPhone 17 Blue", CatalogProductType.SPECIFICATION, R1),
                 new CatalogProduct("PO_OTC_IPHONE_17", "One-time payment", CatalogProductType.PAYMENT, R1),
@@ -328,7 +338,7 @@ class CatalogRepositoriesIntegrationTest {
 
     @Test
     void savingABundleProductForABundleThePackageDoesNotHaveIsRejectedByS3() {
-        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", R1));
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", true, SubscriptionType.DEVICE, R1));
         bundles.save(new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT, R1));
         products.save(new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT, R1));
 
@@ -340,23 +350,25 @@ class CatalogRepositoriesIntegrationTest {
     @Test
     void savingANestedBundleWhoseParentIsInAnotherPackageIsRejectedByS3() {
         packages.saveAll(List.of(
-                new CatalogPackage("PKG_FIRST", 1, "First", R1), new CatalogPackage("PKG_SECOND", 1, "Second", R1)));
+                new CatalogPackage("PKG_FIRST", 1, "First", true, SubscriptionType.DEVICE, R1), new CatalogPackage("PKG_SECOND", 1, "Second", true, SubscriptionType.DEVICE, R1)));
         bundles.saveAll(List.of(
                 new CatalogBundle("BND_PROTECTION", "Protection", BundleType.SERVICE, R1),
                 new CatalogBundle("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE, R1)));
-        packageBundles.save(new PackageBundle("PKG_FIRST", R1, "BND_PROTECTION", null, false, 1, null, 1));
+        packageBundles.save(new PackageBundle("PKG_FIRST", R1, "BND_PROTECTION", null, 0, null, 1));
 
         assertRejected(() -> packageBundles.save(
-                        new PackageBundle("PKG_SECOND", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", false, 1, 1, 1)),
+                        new PackageBundle("PKG_SECOND", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1)),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
     }
 
     @Test
     void savingAnOverlappingPriceVersionIsRejected() {
         products.save(new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT, R1));
-        prices.save(price("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "7000.00", 12, JAN_1, null));
+        prices.save(monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, "7000.00", 12, JAN_1, null));
 
-        assertRejected(() -> prices.save(price("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "6300.00", 12, JAN_15_10H, JAN_20)),
+        assertRejected(() -> prices.save(
+                        monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, "6300.00", 12, JAN_15_10H,
+                                JAN_20)),
                 EXCLUSION_VIOLATION, "excl_product_price_overlap");
     }
 
@@ -365,31 +377,54 @@ class CatalogRepositoriesIntegrationTest {
     void priceInEffectIsTheSaleCoveringTheInstantElseTheRegularPrice() {
         products.save(new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT, R1));
         prices.saveAll(List.of(
-                price("PO_12_IPHONE_17", PriceKind.REGULAR, ChargeType.MONTHLY, "7000.00", 12, JAN_1, null),
-                price("PO_12_IPHONE_17", PriceKind.SALE, ChargeType.MONTHLY, "6300.00", 12, JAN_15_10H, JAN_20)));
+                monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, "7000.00", 12, JAN_1, null),
+                monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.SALE, "6300.00", 12, JAN_15_10H, JAN_20)));
 
-        assertThat(prices.findInEffect("PO_12_IPHONE_17", JAN_1.minusSeconds(1))).isEmpty();
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_1)).isEqualByComparingTo("7000.00");
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_15_10H.minusNanos(1_000))).isEqualByComparingTo("7000.00");
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_15_10H)).isEqualByComparingTo("6300.00");
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_20.minusNanos(1_000))).isEqualByComparingTo("6300.00");
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_20)).isEqualByComparingTo("7000.00");
-        assertThat(prices.findInEffect("PO_OTHER", JAN_20)).isEmpty();
+        assertThat(prices.findInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_1.minusSeconds(1))).isEmpty();
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_1)).isEqualByComparingTo("7000.00");
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_15_10H.minusNanos(1_000)))
+                .isEqualByComparingTo("7000.00");
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_15_10H)).isEqualByComparingTo("6300.00");
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_20.minusNanos(1_000)))
+                .isEqualByComparingTo("6300.00");
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_20)).isEqualByComparingTo("7000.00");
+        assertThat(prices.findInEffect("PO_OTHER", "CHG_12_IPHONE_17", JAN_20)).isEmpty();
+    }
+
+    /** Section 9: each charge of a product is versioned on its own, so each has its own price in effect. */
+    @Test
+    void priceInEffectIsPerChargeOfTheProduct() {
+        products.save(new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT, R1));
+        prices.saveAll(List.of(
+                monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.REGULAR, "7000.00", 12, JAN_1, null),
+                monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.SALE, "6300.00", 12, JAN_15_10H, JAN_20),
+                new ProductPrice("PO_12_IPHONE_17", "CHG_ACTIVATION", PriceKind.REGULAR, ChargeType.ONE_TIME, null,
+                        null, null, null, new BigDecimal("499.00"), "INR", JAN_1, null, "test"),
+                new ProductPrice("PO_12_IPHONE_17", "CHG_DATA", PriceKind.REGULAR, ChargeType.USAGE, null, null,
+                        null, UsageUnit.GB, new BigDecimal("10.00"), "INR", JAN_1, null, "test")));
+
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_15_10H)).isEqualByComparingTo("6300.00");
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_ACTIVATION", JAN_15_10H)).isEqualByComparingTo("499.00");
+        ProductPrice data = prices.findInEffect("PO_12_IPHONE_17", "CHG_DATA", JAN_15_10H).orElseThrow();
+        assertThat(data.getAmount()).isEqualByComparingTo("10.00");
+        assertThat(data.getUsageUnit()).isEqualTo(UsageUnit.GB);
+        assertThat(prices.findInEffect("PO_12_IPHONE_17", "CHG_OTHER", JAN_15_10H)).isEmpty();
     }
 
     @Test
     void priceInEffectIsTheSaleEvenWithoutARegularPrice() {
         products.save(new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT, R1));
-        prices.save(price("PO_12_IPHONE_17", PriceKind.SALE, ChargeType.MONTHLY, "6300.00", 12, JAN_15_10H, JAN_20));
+        prices.save(monthly("PO_12_IPHONE_17", "CHG_12_IPHONE_17", PriceKind.SALE, "6300.00", 12, JAN_15_10H, JAN_20));
 
-        assertThat(amountInEffect("PO_12_IPHONE_17", JAN_15_10H)).isEqualByComparingTo("6300.00");
-        assertThat(prices.findInEffect("PO_12_IPHONE_17", JAN_20)).isEmpty();
+        assertThat(amountInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_15_10H)).isEqualByComparingTo("6300.00");
+        assertThat(prices.findInEffect("PO_12_IPHONE_17", "CHG_12_IPHONE_17", JAN_20)).isEmpty();
     }
 
     @Test
     void savesAndReloadsAReleaseAndAPackageVersionWithItsReleaseColumns() {
         releases.save(new Release("1.1", 1, "iphone-17-v2.xlsx", "test"));
-        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 2, "iPhone 17 Blue", "1.1"));
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 2, "iPhone 17 Blue", false, SubscriptionType.MOBILE_DATA,
+                "1.1"));
 
         Release release = releases.findByReleaseId("1.1").orElseThrow();
         assertThat(release.getReleaseNumber()).isEqualTo(1);
@@ -401,12 +436,14 @@ class CatalogRepositoriesIntegrationTest {
         assertThat(release.getCancelledAt()).isNull();
         assertThat(release.getId()).isBetween(1_000_000L, 99_999_999L);
 
-        // Nothing sets the dates yet (rollout is step 6), so they are written with plain SQL.
+        // Nothing sets the dates yet (rollout is step 7), so they are written with plain SQL.
         jdbc.update("UPDATE package SET start_date = ?, end_date = ?", Timestamp.from(JAN_1), Timestamp.from(JAN_20));
 
         CatalogPackage version = packages.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", "1.1").orElseThrow();
         assertThat(version.getVersion()).isEqualTo(2);
         assertThat(version.getName()).isEqualTo("iPhone 17 Blue");
+        assertThat(version.isInSales()).isFalse();
+        assertThat(version.getSubscriptionType()).isEqualTo(SubscriptionType.MOBILE_DATA);
         assertThat(version.getReleaseId()).isEqualTo("1.1");
         assertThat(version.getStartDate()).isEqualTo(JAN_1);
         assertThat(version.getEndDate()).isEqualTo(JAN_20);
@@ -415,9 +452,9 @@ class CatalogRepositoriesIntegrationTest {
     @Test
     void savingASecondRowForOnePackageVersionIsRejectedInsteadOfOverwritingIt() {
         releases.save(new Release("1.1", 1, "release-1.1.xlsx", "test"));
-        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", R1));
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "iPhone 17 Blue", true, SubscriptionType.DEVICE, R1));
 
-        assertRejected(() -> packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "Mistyped duplicate", "1.1")),
+        assertRejected(() -> packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", 1, "Mistyped duplicate", true, SubscriptionType.DEVICE, "1.1")),
                 UNIQUE_VIOLATION, "uq_package_version");
         assertThat(packages.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", R1).orElseThrow().getName())
                 .isEqualTo("iPhone 17 Blue");
@@ -436,14 +473,15 @@ class CatalogRepositoriesIntegrationTest {
                 .containsExactly("8 GB");
     }
 
-    private BigDecimal amountInEffect(String productId, Instant at) {
-        return prices.findInEffect(productId, at).orElseThrow().getAmount();
+    private BigDecimal amountInEffect(String productId, String chargeId, Instant at) {
+        return prices.findInEffect(productId, chargeId, at).orElseThrow().getAmount();
     }
 
-    private static ProductPrice price(String productId, PriceKind kind, ChargeType chargeType, String amount,
-            Integer installments, Instant validFrom, Instant validTo) {
-        return new ProductPrice(productId, kind, chargeType, new BigDecimal(amount), "INR", installments, validFrom,
-                validTo, "test");
+    /** A version of a RECURRING charge paid every month in INR; {@code paymentCount} null = no fixed end. */
+    private static ProductPrice monthly(String productId, String chargeId, PriceKind kind, String amount,
+            Integer paymentCount, Instant validFrom, Instant validTo) {
+        return new ProductPrice(productId, chargeId, kind, ChargeType.RECURRING, ChargePeriod.MONTH, 1, paymentCount,
+                null, new BigDecimal(amount), "INR", validFrom, validTo, "test");
     }
 
     private void assertRejected(ThrowingCallable save, String sqlState, String constraint) {

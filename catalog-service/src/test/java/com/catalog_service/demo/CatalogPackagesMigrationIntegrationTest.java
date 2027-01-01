@@ -87,9 +87,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String spec = insertBundle("BND_IPHONE_17_BLUE_SPEC", "SPECIFICATION");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(pkg, spec, null, true, 1, 1, 1);
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 2);
-        insertPackageBundle(pkg, insurance, null, false, 1, 1, 3);
+        insertPackageBundle(pkg, spec, null, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 2);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 3);
 
         String specProduct = insertProduct("SPEC_IPHONE_17_BLUE", "SPECIFICATION");
         insertBundleProduct(pkg, spec, specProduct, 1);
@@ -105,14 +105,14 @@ class CatalogPackagesMigrationIntegrationTest {
         insertBundleProduct(pkg, payment, po12, 2);
         insertBundleProduct(pkg, payment, po24, 3);
         insertBundleProduct(pkg, payment, po36, 4);
-        insertPrice(otc, "REGULAR", "ONE_TIME", "79900.00", null, JAN_1, null);
-        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, null);
-        insertPrice(po24, "REGULAR", "MONTHLY", "3700.00", 24, JAN_1, null);
-        insertPrice(po36, "REGULAR", "MONTHLY", "2600.00", 36, JAN_1, null);
+        insertPrice(otc, "CHG_OTC_IPHONE_17", "REGULAR", "ONE_TIME", null, null, null, null, "79900.00", JAN_1, null);
+        insertPrice(po12, "CHG_12_IPHONE_17", "REGULAR", "RECURRING", "MONTH", 1, 12, null, "7000.00", JAN_1, null);
+        insertPrice(po24, "CHG_24_IPHONE_17", "REGULAR", "RECURRING", "MONTH", 1, 24, null, "3700.00", JAN_1, null);
+        insertPrice(po36, "CHG_36_IPHONE_17", "REGULAR", "RECURRING", "MONTH", 1, 36, null, "2600.00", JAN_1, null);
 
         String ins = insertProduct("PO_INS_MONTHLY_IP17", "PAYMENT");
         insertBundleProduct(pkg, insurance, ins, 1);
-        insertPrice(ins, "REGULAR", "MONTHLY", "299.00", null, JAN_1, null);
+        insertPrice(ins, "CHG_INS_MONTHLY", "REGULAR", "RECURRING", "MONTH", 1, null, null, "299.00", JAN_1, null);
 
         assertThat(count("package_bundle WHERE package_id = ? AND parent_bundle_id IS NULL", pkg)).isEqualTo(3);
         assertThat(count("bundle_product WHERE package_id = ?", pkg)).isEqualTo(6);
@@ -126,9 +126,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, protection, null, false, 1, null, 1);
-        insertPackageBundle(pkg, insurance, protection, false, 1, 1, 1);
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 2);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
+        insertPackageBundle(pkg, insurance, protection, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 2);
 
         String screen = insertProduct("SRV_SCREEN_REPLACEMENT", "SERVICE");
         String ins = insertProduct("PO_INS_MONTHLY", "PAYMENT");
@@ -146,8 +146,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String first = insertPackage("PKG_FIRST");
         String second = insertPackage("PKG_SECOND");
         String shared = insertBundle("BND_SHARED", "SERVICE");
-        insertPackageBundle(first, shared, null, false, 0, null, 1);
-        insertPackageBundle(second, shared, null, true, 1, 1, 1);
+        insertPackageBundle(first, shared, null, 0, null, 1);
+        insertPackageBundle(second, shared, null, 1, 1, 1);
 
         assertThat(count("package_bundle WHERE bundle_id = ?", shared)).isEqualTo(2);
     }
@@ -155,37 +155,59 @@ class CatalogPackagesMigrationIntegrationTest {
     @Test
     void acceptsBackToBackPriceVersionsOfEachKindWhereOneEndsWhenTheNextStarts() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, JAN_15_10H);
-        insertPrice(po12, "REGULAR", "MONTHLY", "7500.00", 12, JAN_15_10H, null);
-        insertPrice(po12, "SALE", "MONTHLY", "6300.00", 12, JAN_1, JAN_15_10H);
-        insertPrice(po12, "SALE", "MONTHLY", "6000.00", 12, JAN_15_10H, JAN_20);
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, JAN_15_10H);
+        insertMonthlyPrice(po12, "REGULAR", "7500.00", JAN_15_10H, null);
+        insertMonthlyPrice(po12, "SALE", "6300.00", JAN_1, JAN_15_10H);
+        insertMonthlyPrice(po12, "SALE", "6000.00", JAN_15_10H, JAN_20);
 
         assertThat(count("product_price WHERE product_id = ?", po12)).isEqualTo(4);
     }
 
     @Test
-    void rejectsTwoOverlappingRegularPricesForOneProduct() {
+    void rejectsTwoOverlappingRegularPricesForOneCharge() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, null);
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, null);
 
-        assertRejected(() -> insertPrice(po12, "REGULAR", "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20),
+        assertRejected(() -> insertMonthlyPrice(po12, "REGULAR", "6300.00", JAN_15_10H, JAN_20),
                 EXCLUSION_VIOLATION, "excl_product_price_overlap");
     }
 
     @Test
-    void rejectsTwoOverlappingSalesForOneProduct() {
+    void acceptsOverlappingRegularPricesOfTwoChargesOfOneProduct() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPrice(po12, "SALE", "MONTHLY", "6300.00", 12, JAN_1, JAN_20);
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, null);
+        insertPrice(po12, "CHG_ACTIVATION", "REGULAR", "ONE_TIME", null, null, null, null, "499.00", JAN_1, null);
+        insertPrice(po12, "CHG_DATA", "REGULAR", "USAGE", null, null, null, "GB", "10.00", JAN_15_10H, null);
 
-        assertRejected(() -> insertPrice(po12, "SALE", "MONTHLY", "6000.00", 12, JAN_15_10H, FEB_1),
+        assertThat(jdbc.queryForList(
+                "SELECT charge_id FROM product_price WHERE product_id = ? AND valid_to IS NULL", String.class, po12))
+                .containsExactlyInAnyOrder("CHG_MAIN", "CHG_ACTIVATION", "CHG_DATA");
+    }
+
+    @Test
+    void acceptsTheSameChargeIdOnTwoProductsWithOverlappingPrices() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        String po12Black = insertProduct("PO_12_IPHONE_17_BLACK", "PAYMENT");
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, null);
+        insertMonthlyPrice(po12Black, "REGULAR", "7000.00", JAN_1, null);
+
+        assertThat(count("product_price WHERE charge_id = ?", "CHG_MAIN")).isEqualTo(2);
+    }
+
+    @Test
+    void rejectsTwoOverlappingSalesForOneCharge() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+        insertMonthlyPrice(po12, "SALE", "6300.00", JAN_1, JAN_20);
+
+        assertRejected(() -> insertMonthlyPrice(po12, "SALE", "6000.00", JAN_15_10H, FEB_1),
                 EXCLUSION_VIOLATION, "excl_product_price_overlap");
     }
 
     @Test
-    void acceptsASaleOverlappingARegularPriceOfTheSameProduct() {
+    void acceptsASaleOverlappingARegularPriceOfTheSameCharge() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, null);
-        insertPrice(po12, "SALE", "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20);
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, null);
+        insertMonthlyPrice(po12, "SALE", "6300.00", JAN_15_10H, JAN_20);
 
         assertThat(jdbc.queryForList(
                 "SELECT price_kind FROM product_price WHERE product_id = ? ORDER BY valid_from", String.class, po12))
@@ -198,7 +220,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void rejectsASaleWithoutAnEnd() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
-        assertRejected(() -> insertPrice(po12, "SALE", "MONTHLY", "6300.00", 12, JAN_15_10H, null),
+        assertRejected(() -> insertMonthlyPrice(po12, "SALE", "6300.00", JAN_15_10H, null),
                 CHECK_VIOLATION, "chk_product_price_sale_has_end");
     }
 
@@ -206,7 +228,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void rejectsAnUnknownPriceKind() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
-        assertRejected(() -> insertPrice(po12, "PROMO", "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20),
+        assertRejected(() -> insertMonthlyPrice(po12, "PROMO", "6300.00", JAN_15_10H, JAN_20),
                 CHECK_VIOLATION, "chk_product_price_kind");
     }
 
@@ -215,8 +237,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
         assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO product_price (product_id, charge_type, amount, currency, valid_from, created_by)
-                VALUES (?, 'MONTHLY', 7000.00, 'INR', ?, 'test')
+                INSERT INTO product_price (product_id, charge_id, charge_type, amount, currency, valid_from, created_by)
+                VALUES (?, 'CHG_MAIN', 'ONE_TIME', 7000.00, 'INR', ?, 'test')
                 """, po12, JAN_1))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .rootCause()
@@ -231,8 +253,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
-        insertPackageBundle(pkg, insurance, null, false, 1, 1, 2);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 2);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         insertBundleProduct(pkg, payment, po12, 1);
 
@@ -246,9 +268,9 @@ class CatalogPackagesMigrationIntegrationTest {
         String second = insertPackage("PKG_SECOND");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(first, protection, null, false, 1, null, 1);
+        insertPackageBundle(first, protection, null, 0, null, 1);
 
-        assertRejected(() -> insertPackageBundle(second, insurance, protection, false, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(second, insurance, protection, 1, 1, 1),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
     }
 
@@ -257,7 +279,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
 
-        assertRejected(() -> insertPackageBundle(pkg, payment, null, true, 2, 1, 1),
+        assertRejected(() -> insertPackageBundle(pkg, payment, null, 2, 1, 1),
                 CHECK_VIOLATION, "chk_package_bundle_max_select");
     }
 
@@ -266,17 +288,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
 
-        assertRejected(() -> insertPackageBundle(pkg, payment, null, false, -1, null, 1),
+        assertRejected(() -> insertPackageBundle(pkg, payment, null, -1, null, 1),
                 CHECK_VIOLATION, "chk_package_bundle_min_select");
-    }
-
-    @Test
-    void rejectsS3RequiredBundleWithMinSelectZero() {
-        String pkg = insertPackage("PKG_IPHONE_17_BLUE");
-        String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-
-        assertRejected(() -> insertPackageBundle(pkg, payment, null, true, 0, 1, 1),
-                CHECK_VIOLATION, "chk_package_bundle_required_min_select");
     }
 
     @Test
@@ -284,10 +297,10 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String spec = insertBundle("BND_IPHONE_17_BLUE_SPEC", "SPECIFICATION");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, spec, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, spec, null, 1, 1, 1);
 
         // Both parents are null, so only NULLS NOT DISTINCT makes these two rows collide.
-        assertRejected(() -> insertPackageBundle(pkg, payment, null, true, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(pkg, payment, null, 1, 1, 1),
                 UNIQUE_VIOLATION, "uq_package_bundle_display_order");
     }
 
@@ -297,10 +310,10 @@ class CatalogPackagesMigrationIntegrationTest {
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String repair = insertBundle("BND_REPAIR", "SERVICE");
-        insertPackageBundle(pkg, protection, null, false, 1, null, 1);
-        insertPackageBundle(pkg, insurance, protection, false, 1, 1, 1);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
+        insertPackageBundle(pkg, insurance, protection, 1, 1, 1);
 
-        assertRejected(() -> insertPackageBundle(pkg, repair, protection, false, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(pkg, repair, protection, 1, 1, 1),
                 UNIQUE_VIOLATION, "uq_package_bundle_display_order");
     }
 
@@ -309,10 +322,10 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_EXAMPLE");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(pkg, protection, null, false, 1, null, 1);
-        insertPackageBundle(pkg, insurance, null, false, 1, 1, 2);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 2);
 
-        assertRejected(() -> insertPackageBundle(pkg, insurance, protection, false, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(pkg, insurance, protection, 1, 1, 1),
                 UNIQUE_VIOLATION, "uq_package_bundle");
     }
 
@@ -323,9 +336,9 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackageVersion(PKG, 2, R2, null, null);
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(R1, PKG, protection, null, false, 1, null, 1);
+        insertPackageBundle(R1, PKG, protection, null, 0, null, 1);
 
-        assertRejected(() -> insertPackageBundle(R2, PKG, insurance, protection, false, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(R2, PKG, insurance, protection, 1, 1, 1),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
     }
 
@@ -336,7 +349,7 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackageVersion(PKG, 2, R2, null, null);
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPackageBundle(R1, PKG, payment, null, true, 1, 1, 1);
+        insertPackageBundle(R1, PKG, payment, null, 1, 1, 1);
 
         assertRejected(() -> insertBundleProduct(R2, PKG, payment, po12, 1),
                 FOREIGN_KEY_VIOLATION, "fk_bundle_product_package_bundle");
@@ -348,7 +361,7 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackage(PKG);
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
 
-        assertRejected(() -> insertPackageBundle(R2, PKG, payment, null, true, 1, 1, 1),
+        assertRejected(() -> insertPackageBundle(R2, PKG, payment, null, 1, 1, 1),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_package");
     }
 
@@ -362,8 +375,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String ins = insertProduct("PO_INS_MONTHLY", "PAYMENT");
         for (String release : List.of(R1, R2)) {
-            insertPackageBundle(release, PKG, protection, null, false, 1, null, 1);
-            insertPackageBundle(release, PKG, insurance, protection, false, 1, 1, 1);
+            insertPackageBundle(release, PKG, protection, null, 0, null, 1);
+            insertPackageBundle(release, PKG, insurance, protection, 1, 1, 1);
             insertBundleProduct(release, PKG, insurance, ins, 1);
         }
 
@@ -376,7 +389,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_EXAMPLE");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
 
-        assertRejected(() -> insertPackageBundle(pkg, protection, protection, false, 1, null, 1),
+        assertRejected(() -> insertPackageBundle(pkg, protection, protection, 1, null, 1),
                 CHECK_VIOLATION, "chk_package_bundle_not_own_parent");
     }
 
@@ -394,7 +407,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void rejectsDuplicateProductDisplayOrderWithinOneBundle() {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         String po24 = insertProduct("PO_24_IPHONE_17", "PAYMENT");
         insertBundleProduct(pkg, payment, po12, 1);
@@ -407,7 +420,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void aProductPlacementIsOptionalUnlessItsSelectionIsGiven() {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         String po24 = insertProduct("PO_24_IPHONE_17", "PAYMENT");
         String po36 = insertProduct("PO_36_IPHONE_17", "PAYMENT");
@@ -426,7 +439,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void rejectsAnUnknownProductSelection() {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
         assertRejected(() -> jdbc.update("""
@@ -439,7 +452,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void rejectsAProductPlacementWithoutASelection() {
         String pkg = insertPackage("PKG_IPHONE_17_BLUE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
         assertThatThrownBy(() -> jdbc.update("""
@@ -455,26 +468,140 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
-    void rejectsInstallmentsOnAOneTimePrice() {
-        String otc = insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
+    void acceptsTheChargesOfTheChargeTable() {
+        String po = insertProduct("PO_EXAMPLE", "PAYMENT");
+        insertPrice(po, "CHG_OTC", "REGULAR", "ONE_TIME", null, null, null, null, "79900.00", JAN_1, null);
+        insertPrice(po, "CHG_12", "REGULAR", "RECURRING", "MONTH", 1, 12, null, "7000.00", JAN_1, null);
+        insertPrice(po, "CHG_INS", "REGULAR", "RECURRING", "MONTH", 1, null, null, "299.00", JAN_1, null);
+        insertPrice(po, "CHG_28_DAYS", "REGULAR", "RECURRING", "DAY", 28, null, null, "399.00", JAN_1, null);
+        insertPrice(po, "CHG_DATA", "REGULAR", "USAGE", null, null, null, "GB", "10.00", JAN_1, null);
 
-        assertRejected(() -> insertPrice(otc, "REGULAR", "ONE_TIME", "79900.00", 12, JAN_1, null),
-                CHECK_VIOLATION, "chk_product_price_one_time_installments");
+        assertThat(count("product_price WHERE product_id = ?", po)).isEqualTo(5);
     }
 
     @Test
-    void rejectsZeroInstallments() {
+    void rejectsAnUnknownChargeType() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
-        assertRejected(() -> insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 0, JAN_1, null),
-                CHECK_VIOLATION, "chk_product_price_installments");
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "MONTHLY", null, null, null, null, "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_charge_type");
+    }
+
+    @Test
+    void rejectsAnUnknownPeriod() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", "HOUR", 1, 12, null, "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_period");
+    }
+
+    @Test
+    void rejectsAnUnknownUsageUnit() {
+        String po = insertProduct("PO_DATA", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po, "CHG_DATA", "REGULAR", "USAGE", null, null, null, "KB", "10.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_usage_unit");
+    }
+
+    @Test
+    void rejectsARecurringPriceWithoutAPeriod() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", null, 1, 12, null, "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_recurring_has_period");
+    }
+
+    @Test
+    void rejectsARecurringPriceWithoutAPeriodLength() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", "MONTH", null, 12, null,
+                "7000.00", JAN_1, null), CHECK_VIOLATION, "chk_product_price_recurring_has_period");
+    }
+
+    @Test
+    void rejectsAOneTimePriceWithAPeriod() {
+        String otc = insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(otc, "CHG_OTC", "REGULAR", "ONE_TIME", "MONTH", null, null, null,
+                "79900.00", JAN_1, null), CHECK_VIOLATION, "chk_product_price_only_recurring_has_period");
+    }
+
+    @Test
+    void rejectsAUsagePriceWithAPeriodLength() {
+        String po = insertProduct("PO_DATA", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po, "CHG_DATA", "REGULAR", "USAGE", null, 1, null, "GB", "10.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_only_recurring_has_period");
+    }
+
+    @Test
+    void rejectsAPaymentCountOnAOneTimePrice() {
+        String otc = insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(otc, "CHG_OTC", "REGULAR", "ONE_TIME", null, null, 12, null, "79900.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_only_recurring_has_period");
+    }
+
+    @Test
+    void rejectsAUsagePriceWithoutAUsageUnit() {
+        String po = insertProduct("PO_DATA", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po, "CHG_DATA", "REGULAR", "USAGE", null, null, null, null, "10.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_usage_has_unit");
+    }
+
+    @Test
+    void rejectsAUsageUnitOnARecurringPrice() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", "MONTH", 1, 12, "GB", "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_usage_has_unit");
+    }
+
+    @Test
+    void rejectsAUsageUnitOnAOneTimePrice() {
+        String otc = insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(otc, "CHG_OTC", "REGULAR", "ONE_TIME", null, null, null, "EVENT",
+                "79900.00", JAN_1, null), CHECK_VIOLATION, "chk_product_price_usage_has_unit");
+    }
+
+    @Test
+    void rejectsPeriodLengthZero() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", "MONTH", 0, 12, null, "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_period_length");
+    }
+
+    @Test
+    void rejectsPaymentCountZero() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertRejected(() -> insertPrice(po12, "CHG_MAIN", "REGULAR", "RECURRING", "MONTH", 1, 0, null, "7000.00",
+                JAN_1, null), CHECK_VIOLATION, "chk_product_price_payment_count");
+    }
+
+    @Test
+    void rejectsAPriceWithoutAChargeId() {
+        String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
+
+        assertThatThrownBy(() -> insertPrice(po12, null, "REGULAR", "RECURRING", "MONTH", 1, 12, null, "7000.00",
+                JAN_1, null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .isInstanceOfSatisfying(PSQLException.class, e -> {
+                    assertThat(e.getSQLState()).isEqualTo(NOT_NULL_VIOLATION);
+                    assertThat(e.getServerErrorMessage().getColumn()).isEqualTo("charge_id");
+                });
     }
 
     @Test
     void rejectsAPriceThatEndsBeforeItStarts() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
 
-        assertRejected(() -> insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_20, JAN_1),
+        assertRejected(() -> insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_20, JAN_1),
                 CHECK_VIOLATION, "chk_product_price_validity");
     }
 
@@ -541,6 +668,14 @@ class CatalogPackagesMigrationIntegrationTest {
     }
 
     @Test
+    void rejectsAnUnknownSubscriptionType() {
+        assertRejected(() -> jdbc.update("""
+                INSERT INTO package (package_id, version, name, in_sales, subscription_type, release_id)
+                VALUES (?, 1, 'X', true, 'FIXED_LINE', ?)
+                """, PKG, R1), CHECK_VIOLATION, "chk_package_subscription_type");
+    }
+
+    @Test
     void rejectsVersionZero() {
         assertRejected(() -> insertPackageVersion(PKG, 0, R1, null, null), CHECK_VIOLATION, "chk_package_version");
     }
@@ -583,7 +718,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage(PKG);
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
-        insertPackageBundle(pkg, payment, null, true, 1, 1, 1);
+        insertPackageBundle(pkg, payment, null, 1, 1, 1);
         insertBundleProduct(pkg, payment, po12, 1);
         insertAttribute(po12, "Term", "12 months");
 
@@ -599,7 +734,7 @@ class CatalogPackagesMigrationIntegrationTest {
     void deletingAProductDeletesItsAttributesAndPrices() {
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         insertAttribute(po12, "Term", "12 months");
-        insertPrice(po12, "REGULAR", "MONTHLY", "7000.00", 12, JAN_1, null);
+        insertMonthlyPrice(po12, "REGULAR", "7000.00", JAN_1, null);
 
         jdbc.update("DELETE FROM product WHERE product_id = ?", po12);
 
@@ -616,7 +751,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         for (String release : List.of(R1, R2)) {
-            insertPackageBundle(release, PKG, payment, null, true, 1, 1, 1);
+            insertPackageBundle(release, PKG, payment, null, 1, 1, 1);
             insertBundleProduct(release, PKG, payment, po12, 1);
         }
 
@@ -643,12 +778,14 @@ class CatalogPackagesMigrationIntegrationTest {
     @Test
     void generatesSevenDigitIdsStartingAt1000000InEveryTable() {
         long release = jdbc.queryForObject("SELECT id FROM release WHERE release_id = ?", Long.class, R1);
-        long pkg = jdbc.queryForObject(
-                "INSERT INTO package (package_id, version, name, release_id) VALUES ('PKG_A', 1, 'A', ?) RETURNING id",
-                Long.class, R1);
-        long secondPkg = jdbc.queryForObject(
-                "INSERT INTO package (package_id, version, name, release_id) VALUES ('PKG_B', 1, 'B', ?) RETURNING id",
-                Long.class, R1);
+        long pkg = jdbc.queryForObject("""
+                INSERT INTO package (package_id, version, name, in_sales, subscription_type, release_id)
+                VALUES ('PKG_A', 1, 'A', true, 'DEVICE', ?) RETURNING id
+                """, Long.class, R1);
+        long secondPkg = jdbc.queryForObject("""
+                INSERT INTO package (package_id, version, name, in_sales, subscription_type, release_id)
+                VALUES ('PKG_B', 1, 'B', true, 'DEVICE', ?) RETURNING id
+                """, Long.class, R1);
         long bundle = jdbc.queryForObject("""
                 INSERT INTO bundle (bundle_id, name, bundle_type, release_id) VALUES ('BND_A', 'A', 'PAYMENT', ?)
                 RETURNING id
@@ -659,9 +796,8 @@ class CatalogPackagesMigrationIntegrationTest {
                 """, Long.class, R1);
         long packageBundle = jdbc.queryForObject("""
                 INSERT INTO package_bundle
-                    (package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
-                     display_order)
-                VALUES ('PKG_A', ?, 'BND_A', NULL, true, 1, 1, 1) RETURNING id
+                    (package_id, release_id, bundle_id, parent_bundle_id, min_select, max_select, display_order)
+                VALUES ('PKG_A', ?, 'BND_A', NULL, 1, 1, 1) RETURNING id
                 """, Long.class, R1);
         long bundleProduct = jdbc.queryForObject("""
                 INSERT INTO bundle_product (package_id, release_id, bundle_id, product_id, display_order)
@@ -672,8 +808,9 @@ class CatalogPackagesMigrationIntegrationTest {
                 RETURNING id
                 """, Long.class, R1);
         long price = jdbc.queryForObject("""
-                INSERT INTO product_price (product_id, price_kind, charge_type, amount, currency, valid_from, created_by)
-                VALUES ('PO_A', 'REGULAR', 'ONE_TIME', 100.00, 'INR', now(), 'test') RETURNING id
+                INSERT INTO product_price
+                    (product_id, charge_id, price_kind, charge_type, amount, currency, valid_from, created_by)
+                VALUES ('PO_A', 'CHG_A', 'REGULAR', 'ONE_TIME', 100.00, 'INR', now(), 'test') RETURNING id
                 """, Long.class);
 
         assertThat(List.of(release, pkg, bundle, product, packageBundle, bundleProduct, attribute, price))
@@ -720,16 +857,17 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackage("PKG_RANGE");
         insertBundle("BND_RANGE", "PAYMENT");
         insertProduct("PO_RANGE", "PAYMENT");
-        insertPackageBundle("PKG_RANGE", "BND_RANGE", null, true, 1, 1, 1);
+        insertPackageBundle("PKG_RANGE", "BND_RANGE", null, 1, 1, 1);
 
         for (long outOfRange : new long[] { 999_999L, 100_000_000L }) {
             assertRejected(() -> jdbc.update("""
                     INSERT INTO release (id, release_id, release_number, file_name, created_by)
                     VALUES (?, '9.9', 99, 'x.xlsx', 'test')
                     """, outOfRange), CHECK_VIOLATION, "chk_release_id_range");
-            assertRejected(() -> jdbc.update(
-                    "INSERT INTO package (id, package_id, version, name, release_id) VALUES (?, 'PKG_X', 1, 'X', ?)",
-                    outOfRange, R1), CHECK_VIOLATION, "chk_package_id_range");
+            assertRejected(() -> jdbc.update("""
+                    INSERT INTO package (id, package_id, version, name, in_sales, subscription_type, release_id)
+                    VALUES (?, 'PKG_X', 1, 'X', true, 'DEVICE', ?)
+                    """, outOfRange, R1), CHECK_VIOLATION, "chk_package_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO bundle (id, bundle_id, name, bundle_type, release_id) VALUES (?, 'BND_X', 'X', 'PAYMENT', ?)
                     """, outOfRange, R1), CHECK_VIOLATION, "chk_bundle_id_range");
@@ -738,9 +876,8 @@ class CatalogPackagesMigrationIntegrationTest {
                     """, outOfRange, R1), CHECK_VIOLATION, "chk_product_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO package_bundle
-                        (id, package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
-                         display_order)
-                    VALUES (?, 'PKG_RANGE', ?, 'BND_RANGE', NULL, true, 1, 1, 2)
+                        (id, package_id, release_id, bundle_id, parent_bundle_id, min_select, max_select, display_order)
+                    VALUES (?, 'PKG_RANGE', ?, 'BND_RANGE', NULL, 1, 1, 2)
                     """, outOfRange, R1), CHECK_VIOLATION, "chk_package_bundle_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO bundle_product (id, package_id, release_id, bundle_id, product_id, display_order)
@@ -752,8 +889,8 @@ class CatalogPackagesMigrationIntegrationTest {
                     """, outOfRange, R1), CHECK_VIOLATION, "chk_product_attribute_id_range");
             assertRejected(() -> jdbc.update("""
                     INSERT INTO product_price
-                        (id, product_id, price_kind, charge_type, amount, currency, valid_from, created_by)
-                    VALUES (?, 'PO_RANGE', 'REGULAR', 'ONE_TIME', 1.00, 'INR', now(), 'test')
+                        (id, product_id, charge_id, price_kind, charge_type, amount, currency, valid_from, created_by)
+                    VALUES (?, 'PO_RANGE', 'CHG_RANGE', 'REGULAR', 'ONE_TIME', 1.00, 'INR', now(), 'test')
                     """, outOfRange), CHECK_VIOLATION, "chk_product_price_id_range");
         }
     }
@@ -771,8 +908,10 @@ class CatalogPackagesMigrationIntegrationTest {
                 """, high, R2);
         for (long id : new long[] { low, high }) {
             String suffix = id == low ? "LOW" : "HIGH";
-            jdbc.update("INSERT INTO package (id, package_id, version, name, release_id) VALUES (?, ?, 1, 'X', ?)",
-                    id, "PKG_" + suffix, R1);
+            jdbc.update("""
+                    INSERT INTO package (id, package_id, version, name, in_sales, subscription_type, release_id)
+                    VALUES (?, ?, 1, 'X', true, 'DEVICE', ?)
+                    """, id, "PKG_" + suffix, R1);
             jdbc.update("""
                     INSERT INTO bundle (id, bundle_id, name, bundle_type, release_id) VALUES (?, ?, 'X', 'PAYMENT', ?)
                     """, id, "BND_" + suffix, R1);
@@ -782,10 +921,9 @@ class CatalogPackagesMigrationIntegrationTest {
         }
         jdbc.update("""
                 INSERT INTO package_bundle
-                    (id, package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
-                     display_order)
-                VALUES (?, 'PKG_LOW', ?, 'BND_LOW', NULL, true, 1, 1, 1),
-                       (?, 'PKG_LOW', ?, 'BND_HIGH', NULL, true, 1, 1, 2)
+                    (id, package_id, release_id, bundle_id, parent_bundle_id, min_select, max_select, display_order)
+                VALUES (?, 'PKG_LOW', ?, 'BND_LOW', NULL, 1, 1, 1),
+                       (?, 'PKG_LOW', ?, 'BND_HIGH', NULL, 1, 1, 2)
                 """, low, R1, high, R1);
         jdbc.update("""
                 INSERT INTO bundle_product (id, package_id, release_id, bundle_id, product_id, display_order)
@@ -799,9 +937,10 @@ class CatalogPackagesMigrationIntegrationTest {
                 """, low, R1, high, R1);
         jdbc.update("""
                 INSERT INTO product_price
-                    (id, product_id, price_kind, charge_type, amount, currency, valid_from, valid_to, created_by)
-                VALUES (?, 'PO_LOW', 'REGULAR', 'ONE_TIME', 1.00, 'INR', ?, ?, 'test'),
-                       (?, 'PO_LOW', 'REGULAR', 'ONE_TIME', 1.00, 'INR', ?, NULL, 'test')
+                    (id, product_id, charge_id, price_kind, charge_type, amount, currency, valid_from, valid_to,
+                     created_by)
+                VALUES (?, 'PO_LOW', 'CHG_LOW', 'REGULAR', 'ONE_TIME', 1.00, 'INR', ?, ?, 'test'),
+                       (?, 'PO_LOW', 'CHG_LOW', 'REGULAR', 'ONE_TIME', 1.00, 'INR', ?, NULL, 'test')
                 """, low, JAN_1, JAN_20, high, JAN_20);
 
         for (String table : List.of("release", "package", "bundle", "product", "package_bundle", "bundle_product",
@@ -870,8 +1009,9 @@ class CatalogPackagesMigrationIntegrationTest {
     private void insertPackageVersion(String packageId, int version, String releaseId, OffsetDateTime startDate,
             OffsetDateTime endDate) {
         jdbc.update("""
-                INSERT INTO package (package_id, version, name, release_id, start_date, end_date)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO package (package_id, version, name, in_sales, subscription_type, release_id, start_date,
+                                     end_date)
+                VALUES (?, ?, ?, true, 'DEVICE', ?, ?, ?)
                 """, packageId, version, packageId + " name", releaseId, startDate, endDate);
     }
 
@@ -887,19 +1027,18 @@ class CatalogPackagesMigrationIntegrationTest {
         return productId;
     }
 
-    private void insertPackageBundle(String pkg, String bundle, String parent, boolean required,
-            int minSelect, Integer maxSelect, int displayOrder) {
-        insertPackageBundle(R1, pkg, bundle, parent, required, minSelect, maxSelect, displayOrder);
+    private void insertPackageBundle(String pkg, String bundle, String parent, int minSelect, Integer maxSelect,
+            int displayOrder) {
+        insertPackageBundle(R1, pkg, bundle, parent, minSelect, maxSelect, displayOrder);
     }
 
-    private void insertPackageBundle(String release, String pkg, String bundle, String parent, boolean required,
-            int minSelect, Integer maxSelect, int displayOrder) {
+    private void insertPackageBundle(String release, String pkg, String bundle, String parent, int minSelect,
+            Integer maxSelect, int displayOrder) {
         jdbc.update("""
                 INSERT INTO package_bundle
-                    (package_id, release_id, bundle_id, parent_bundle_id, required, min_select, max_select,
-                     display_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, pkg, release, bundle, parent, required, minSelect, maxSelect, displayOrder);
+                    (package_id, release_id, bundle_id, parent_bundle_id, min_select, max_select, display_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, pkg, release, bundle, parent, minSelect, maxSelect, displayOrder);
     }
 
     private void insertBundleProduct(String pkg, String bundle, String product, int displayOrder) {
@@ -918,14 +1057,22 @@ class CatalogPackagesMigrationIntegrationTest {
                 product, name, value, R1);
     }
 
-    private void insertPrice(String product, String kind, String chargeType, String amount, Integer installments,
-            OffsetDateTime validFrom, OffsetDateTime validTo) {
+    /** A price version of the product's charge CHG_MAIN: 12 monthly payments in INR. */
+    private void insertMonthlyPrice(String product, String kind, String amount, OffsetDateTime validFrom,
+            OffsetDateTime validTo) {
+        insertPrice(product, "CHG_MAIN", kind, "RECURRING", "MONTH", 1, 12, null, amount, validFrom, validTo);
+    }
+
+    private void insertPrice(String product, String charge, String kind, String chargeType, String period,
+            Integer periodLength, Integer paymentCount, String usageUnit, String amount, OffsetDateTime validFrom,
+            OffsetDateTime validTo) {
         jdbc.update("""
                 INSERT INTO product_price
-                    (product_id, price_kind, charge_type, amount, currency, installments, valid_from, valid_to,
-                     created_by)
-                VALUES (?, ?, ?, ?, 'INR', ?, ?, ?, 'test')
-                """, product, kind, chargeType, new BigDecimal(amount), installments, validFrom, validTo);
+                    (product_id, charge_id, price_kind, charge_type, period, period_length, payment_count, usage_unit,
+                     amount, currency, valid_from, valid_to, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'INR', ?, ?, 'test')
+                """, product, charge, kind, chargeType, period, periodLength, paymentCount, usageUnit,
+                new BigDecimal(amount), validFrom, validTo);
     }
 
     private long count(String fromAndWhere, String param) {

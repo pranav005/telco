@@ -38,9 +38,7 @@ public class PackageBundle {
     @Column(name = "parent_bundle_id", length = 64)
     private String parentBundleId;
 
-    @Column(name = "required", nullable = false)
-    private boolean required;
-
+    /** 0 makes the bundle optional, 1 or more required; there is no separate required flag. */
     @Column(name = "min_select", nullable = false)
     private int minSelect;
 
@@ -61,12 +59,11 @@ public class PackageBundle {
     }
 
     public PackageBundle(String packageId, String releaseId, String bundleId, String parentBundleId,
-            boolean required, int minSelect, Integer maxSelect, int displayOrder) {
+            int minSelect, Integer maxSelect, int displayOrder) {
         this.packageId = packageId;
         this.releaseId = releaseId;
         this.bundleId = bundleId;
         this.parentBundleId = parentBundleId;
-        this.required = required;
         this.minSelect = minSelect;
         this.maxSelect = maxSelect;
         this.displayOrder = displayOrder;
@@ -86,10 +83,6 @@ public class PackageBundle {
 
     public String getParentBundleId() {
         return parentBundleId;
-    }
-
-    public boolean isRequired() {
-        return required;
     }
 
     public int getMinSelect() {
