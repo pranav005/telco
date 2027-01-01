@@ -1,5 +1,7 @@
 package com.catalog_service.demo.catalog.model;
 
+import java.time.Instant;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -28,13 +30,23 @@ public class ProductAttribute {
     @Column(name = "value", nullable = false, length = 1000)
     private String value;
 
+    @Column(name = "release_id", nullable = false, updatable = false, length = 16)
+    private String releaseId;
+
+    @Column(name = "start_date")
+    private Instant startDate;
+
+    @Column(name = "end_date")
+    private Instant endDate;
+
     protected ProductAttribute() {
     }
 
-    public ProductAttribute(String productId, String name, String value) {
+    public ProductAttribute(String productId, String name, String value, String releaseId) {
         this.productId = productId;
         this.name = name;
         this.value = value;
+        this.releaseId = releaseId;
     }
 
     public Long getId() {
@@ -51,5 +63,17 @@ public class ProductAttribute {
 
     public String getValue() {
         return value;
+    }
+
+    public String getReleaseId() {
+        return releaseId;
+    }
+
+    public Instant getStartDate() {
+        return startDate;
+    }
+
+    public Instant getEndDate() {
+        return endDate;
     }
 }

@@ -8,5 +8,6 @@ import com.catalog_service.demo.catalog.model.CatalogPackage;
 
 public interface CatalogPackageRepository extends JpaRepository<CatalogPackage, Long> {
 
-    Optional<CatalogPackage> findByPackageId(String packageId);
+    /** One version of a package: a release holds at most one version of each package. */
+    Optional<CatalogPackage> findByPackageIdAndReleaseId(String packageId, String releaseId);
 }

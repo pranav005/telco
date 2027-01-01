@@ -18,7 +18,7 @@ import jakarta.persistence.UniqueConstraint;
 /**
  * A component of a package, for example PO_12_IPHONE_17. Table {@code product}. Named apart from
  * the old {@code com.catalog_service.demo.models.Product} (table {@code products}), which stays
- * until step 9.
+ * until step 10.
  */
 @Entity(name = "CatalogProduct")
 @Table(name = "product",
@@ -41,9 +41,14 @@ public class CatalogProduct {
     @Column(name = "product_type", nullable = false, length = 16)
     private CatalogProductType productType;
 
-    /** Always true in this implementation; reserved for a later deactivation feature. */
-    @Column(name = "is_active", nullable = false)
-    private boolean active;
+    @Column(name = "release_id", nullable = false, updatable = false, length = 16)
+    private String releaseId;
+
+    @Column(name = "start_date")
+    private Instant startDate;
+
+    @Column(name = "end_date")
+    private Instant endDate;
 
     @CreationTimestamp(source = SourceType.DB)
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -52,12 +57,11 @@ public class CatalogProduct {
     protected CatalogProduct() {
     }
 
-    /** A new product is active. */
-    public CatalogProduct(String productId, String name, CatalogProductType productType) {
+    public CatalogProduct(String productId, String name, CatalogProductType productType, String releaseId) {
         this.productId = productId;
         this.name = name;
         this.productType = productType;
-        this.active = true;
+        this.releaseId = releaseId;
     }
 
     public Long getId() {
@@ -76,8 +80,16 @@ public class CatalogProduct {
         return productType;
     }
 
-    public boolean isActive() {
-        return active;
+    public String getReleaseId() {
+        return releaseId;
+    }
+
+    public Instant getStartDate() {
+        return startDate;
+    }
+
+    public Instant getEndDate() {
+        return endDate;
     }
 
     public Instant getCreatedAt() {

@@ -8,6 +8,6 @@ import com.catalog_service.demo.catalog.model.BundleProduct;
 
 public interface BundleProductRepository extends JpaRepository<BundleProduct, Long> {
 
-    /** Every product placement of a package, across all its bundles, in one query (section 7). */
-    List<BundleProduct> findByPackageId(String packageId);
+    /** Every product placement of a package version, across all its bundles, in one query (section 7). */
+    List<BundleProduct> findByPackageIdAndReleaseId(String packageId, String releaseId);
 }
