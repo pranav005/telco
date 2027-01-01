@@ -20,7 +20,10 @@ import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLay
 
 /**
  * Reads the cells of one data row by column name. Text columns accept only text cells and number
- * columns only number cells (section 15). A cell of the wrong kind, a missing cell or a value that
+ * columns only number cells (section 15). The {@link SheetLayout} is the one place that says which
+ * columns are numbers and which values a fixed-value column allows, because the template is built
+ * from it too; reading a column as the other kind, or an enum whose values differ from the
+ * layout's, is a programming error and throws. A cell of the wrong kind, a missing cell or a value that
  * doesn't parse adds a {@link Violation} and reads as null, so one pass finds every error.
  */
 final class RowCells {
@@ -56,6 +59,10 @@ final class RowCells {
     }
 
     <E extends Enum<E>> E enumValue(String column, Class<E> type, boolean required) {
+        List<String> names = Arrays.stream(type.getEnumConstants()).map(Enum::name).toList();
+        if (!names.equals(layout.choices().get(column))) {
+            throw new IllegalArgumentException(layout.name() + " lists other values for " + column + " than " + type);
+        }
         String allowed = "must be one of " + Arrays.toString(type.getEnumConstants());
         return parse(column, required, value -> Enum.valueOf(type, value), allowed);
     }
@@ -120,6 +127,9 @@ final class RowCells {
 
     /** The stripped text of a cell, or null when it is empty or not text. */
     private String value(String column, boolean required) {
+        if (layout.numberColumns().contains(column)) {
+            throw new IllegalArgumentException(layout.name() + " lists " + column + " as a number column");
+        }
         Cell cell = row.getCell(layout.column(column));
         if (isEmpty(cell)) {
             if (required) {
@@ -136,6 +146,9 @@ final class RowCells {
 
     /** The value of a number cell, or null when it is empty or not a number. */
     private Double number(String column, boolean required) {
+        if (!layout.numberColumns().contains(column)) {
+            throw new IllegalArgumentException(layout.name() + " lists " + column + " as a text column");
+        }
         Cell cell = row.getCell(layout.column(column));
         if (isEmpty(cell)) {
             if (required) {
