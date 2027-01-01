@@ -87,7 +87,7 @@ Goal:
 | Price | A versioned charge for a PAYMENT product, valid for a period; may be zero | ₹7,000/month × 12 | the price shown |
 | Release | One uploaded workbook: the package versions, bundles and products it adds, with a status (section 6) | `1.3` | nothing until it is rolled out |
 | Version | One shape of a package, frozen once rolled out; a newer version replaces it at rollout | `PKG_IPHONE_17_BLUE` version 3 | only the live version |
-| Roll out | Making a release live: its rows start, and the versions they replace end | `POST .../status` with `ROLLED_OUT` | the new versions become visible |
+| Roll out | Making a release live: the versions it replaces end, and its rows start | `POST .../status` with `ROLLED_OUT` | the new versions become visible |
 | Live | A row whose `start_date` has passed and whose `end_date` hasn't (section 5) | | only live rows |
 
 "Product" now means a component, not the thing being bought. Code and APIs must use these
@@ -439,7 +439,7 @@ back, and a `ROLLED_OUT` or `CANCELLED` release never changes again. Any other s
 | `DRAFT` | The upload passed every check (section 15) and its rows are written with `start_date` null: invisible to customers, and not usable by other releases. Uploading a workbook again to a `DRAFT` release replaces its contents: its rows are deleted and the new workbook's rows are written, after the same checks. Rows of a release that was never rolled out are the only rows ever deleted, by a re-upload or a cancel, because no customer has ever seen them. |
 | `IN_TESTING` | Frozen. Testers read it through the customer endpoints by naming the release, `?releaseId=1.3` (sections 7 and 10). |
 | `COMPLETED` | Testing is done. Still frozen and readable with `?releaseId=`; waiting for rollout. |
-| `ROLLED_OUT` | Live. Rollout is one transaction: it runs S1-S10 again on every package version in the release, because prices may have changed since the upload, and returns `422` with every violation and changes nothing if one fails. Otherwise it sets `start_date = now()` on every row with this `release_id` and `rolled_out_at` on the release, and for each package in the release sets `end_date = now()` on the previous live version: its `package` row and its `package_bundle` and `bundle_product` rows. Bundles and products the release reused are not touched. |
+| `ROLLED_OUT` | Live. Rollout is one transaction: it runs S1-S10 again on every package version in the release, because prices may have changed since the upload, and returns `422` with every violation and changes nothing if one fails. Otherwise, with one `now()`, it first sets `end_date = now()` on the previous live version of each package in the release (its `package` row and its `package_bundle` and `bundle_product` rows), then sets `start_date = now()` on every row with this `release_id` and `rolled_out_at` on the release. The order matters because the one-live-version unique index on `package` is checked row by row, so the old version must end before the new one starts; with the same `now()`, no instant shows both versions or neither. Bundles and products the release reused are not touched. |
 | `CANCELLED` | From `DRAFT`, `IN_TESTING` or `COMPLETED`. In one transaction, deletes every row with this `release_id`: its package versions (the `package` rows; their `package_bundle` and `bundle_product` rows go with them through `ON DELETE CASCADE`), then its new bundles and products (their attributes and prices cascade). Reused bundles and products are untouched, because they belong to other releases. The release row itself stays, with status `CANCELLED`, its file name and `cancelled_at`, as the record that it existed. Nothing of it was ever live, so nothing anyone saw is lost, and its product IDs, bundle IDs and package version numbers are free again for a corrected release. A release ends nothing before rollout, so a cancel has nothing to restore: the live versions of its packages stay live. |
 
 Rules that keep releases independent:
@@ -795,10 +795,11 @@ review on its own.
    `422 NOT_LIVE`; `VERSION_NOT_NEWER`; `PACKAGE_IN_OPEN_RELEASE`; re-uploading to a `DRAFT`
    replaces its rows, and to any other status is `409`.
 6. **Release status changes, rollout, cancel and retire** (section 6): the forward-only
-   transitions; rollout starts the release's rows and ends the previous version; cancel deletes
-   the release's own rows and keeps the bundles and products it reused, and a corrected release
-   can then reuse the cancelled release's product IDs and version number; retire; rules S1-S10, one
-   failing test per rule, with S6 failing at rollout only.
+   transitions; rollout ends the previous version and starts the release's rows, including a new
+   version of a package that already has a live version; cancel deletes the release's own rows
+   and keeps the bundles and products it reused, and a corrected release can then reuse the
+   cancelled release's product IDs and version number; retire; rules S1-S10, one failing test per
+   rule, with S6 failing at rollout only.
 7. **Export** `GET /admin/packages/{packageId}/export.xlsx`. Tests: export, change the version,
    upload and roll out gives an identical tree.
 8. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, date
