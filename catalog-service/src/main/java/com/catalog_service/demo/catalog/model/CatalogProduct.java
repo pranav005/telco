@@ -18,7 +18,7 @@ import jakarta.persistence.UniqueConstraint;
 /**
  * A component of a package, for example PO_12_IPHONE_17. Table {@code product}. Named apart from
  * the old {@code com.catalog_service.demo.models.Product} (table {@code products}), which stays
- * until step 10.
+ * until step 11.
  */
 @Entity(name = "CatalogProduct")
 @Table(name = "product",

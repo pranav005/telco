@@ -80,7 +80,11 @@ public class AdminExceptionHandler {
         return "is invalid";
     }
 
-    /** The JSON path of the field, for example {@code attributes[1].name}. */
+    /**
+     * The JSON path of the field, for example {@code kind} in a price request
+     * (docs/catalog-redesign.md, section 8); nested fields are joined with dots and array elements
+     * are written as {@code [n]}.
+     */
     private static String path(JacksonException exception) {
         StringBuilder path = new StringBuilder();
         for (JacksonException.Reference reference : exception.getPath()) {

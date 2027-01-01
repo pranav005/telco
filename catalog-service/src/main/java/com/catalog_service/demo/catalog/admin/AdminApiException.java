@@ -34,7 +34,12 @@ public class AdminApiException extends RuntimeException {
 
     /** 409: the request conflicts with stored data. */
     public static AdminApiException conflict(String message, Violation violation) {
-        return new AdminApiException(HttpStatus.CONFLICT, CONFLICT, message, List.of(violation));
+        return conflict(message, List.of(violation));
+    }
+
+    /** 409: the request conflicts with stored data in several ways, all of them listed. */
+    public static AdminApiException conflict(String message, List<Violation> violations) {
+        return new AdminApiException(HttpStatus.CONFLICT, CONFLICT, message, violations);
     }
 
     /** 422: a well-formed request that breaks one or more business rules, all of them listed. */
