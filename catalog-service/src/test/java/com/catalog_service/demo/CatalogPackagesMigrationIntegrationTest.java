@@ -89,7 +89,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         insertPackageBundle(pkg, spec, null, 1, 1, 1);
         insertPackageBundle(pkg, payment, null, 1, 1, 2);
-        insertPackageBundle(pkg, insurance, null, 1, 1, 3);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 3);
 
         String specProduct = insertProduct("SPEC_IPHONE_17_BLUE", "SPECIFICATION");
         insertBundleProduct(pkg, spec, specProduct, 1);
@@ -126,7 +126,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
-        insertPackageBundle(pkg, protection, null, 1, null, 1);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
         insertPackageBundle(pkg, insurance, protection, 1, 1, 1);
         insertPackageBundle(pkg, payment, null, 1, 1, 2);
 
@@ -254,7 +254,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String payment = insertBundle("BND_PAYMENT_OPTIONS", "PAYMENT");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         insertPackageBundle(pkg, payment, null, 1, 1, 1);
-        insertPackageBundle(pkg, insurance, null, 1, 1, 2);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 2);
         String po12 = insertProduct("PO_12_IPHONE_17", "PAYMENT");
         insertBundleProduct(pkg, payment, po12, 1);
 
@@ -268,7 +268,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String second = insertPackage("PKG_SECOND");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(first, protection, null, 1, null, 1);
+        insertPackageBundle(first, protection, null, 0, null, 1);
 
         assertRejected(() -> insertPackageBundle(second, insurance, protection, 1, 1, 1),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
@@ -310,7 +310,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String repair = insertBundle("BND_REPAIR", "SERVICE");
-        insertPackageBundle(pkg, protection, null, 1, null, 1);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
         insertPackageBundle(pkg, insurance, protection, 1, 1, 1);
 
         assertRejected(() -> insertPackageBundle(pkg, repair, protection, 1, 1, 1),
@@ -322,8 +322,8 @@ class CatalogPackagesMigrationIntegrationTest {
         String pkg = insertPackage("PKG_EXAMPLE");
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(pkg, protection, null, 1, null, 1);
-        insertPackageBundle(pkg, insurance, null, 1, 1, 2);
+        insertPackageBundle(pkg, protection, null, 0, null, 1);
+        insertPackageBundle(pkg, insurance, null, 0, 1, 2);
 
         assertRejected(() -> insertPackageBundle(pkg, insurance, protection, 1, 1, 1),
                 UNIQUE_VIOLATION, "uq_package_bundle");
@@ -336,7 +336,7 @@ class CatalogPackagesMigrationIntegrationTest {
         insertPackageVersion(PKG, 2, R2, null, null);
         String protection = insertBundle("BND_PROTECTION", "SERVICE");
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
-        insertPackageBundle(R1, PKG, protection, null, 1, null, 1);
+        insertPackageBundle(R1, PKG, protection, null, 0, null, 1);
 
         assertRejected(() -> insertPackageBundle(R2, PKG, insurance, protection, 1, 1, 1),
                 FOREIGN_KEY_VIOLATION, "fk_package_bundle_parent");
@@ -375,7 +375,7 @@ class CatalogPackagesMigrationIntegrationTest {
         String insurance = insertBundle("BND_DEVICE_INSURANCE", "SERVICE");
         String ins = insertProduct("PO_INS_MONTHLY", "PAYMENT");
         for (String release : List.of(R1, R2)) {
-            insertPackageBundle(release, PKG, protection, null, 1, null, 1);
+            insertPackageBundle(release, PKG, protection, null, 0, null, 1);
             insertPackageBundle(release, PKG, insurance, protection, 1, 1, 1);
             insertBundleProduct(release, PKG, insurance, ins, 1);
         }

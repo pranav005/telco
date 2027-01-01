@@ -136,7 +136,7 @@ class CatalogRepositoriesIntegrationTest {
         packageBundles.saveAll(List.of(
                 new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_IPHONE_17_BLUE_SPEC", null, 1, 1, 1),
                 new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_PAYMENT_OPTIONS", null, 1, 1, 2),
-                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_DEVICE_INSURANCE", null, 1, 1, 3)));
+                new PackageBundle("PKG_IPHONE_17_BLUE", R1, "BND_DEVICE_INSURANCE", null, 0, 1, 3)));
         products.saveAll(List.of(
                 new CatalogProduct("SPEC_IPHONE_17_BLUE", "iPhone 17 Blue", CatalogProductType.SPECIFICATION, R1),
                 new CatalogProduct("PO_OTC_IPHONE_17", "One-time payment", CatalogProductType.PAYMENT, R1),
@@ -185,7 +185,7 @@ class CatalogRepositoriesIntegrationTest {
                 .containsExactlyInAnyOrder(
                         tuple("PKG_IPHONE_17_BLUE", "BND_IPHONE_17_BLUE_SPEC", null, 1, 1, 1),
                         tuple("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", null, 1, 1, 2),
-                        tuple("PKG_IPHONE_17_BLUE", "BND_DEVICE_INSURANCE", null, 1, 1, 3));
+                        tuple("PKG_IPHONE_17_BLUE", "BND_DEVICE_INSURANCE", null, 0, 1, 3));
 
         List<BundleProduct> placements = bundleProducts.findByPackageIdAndReleaseId("PKG_IPHONE_17_BLUE", R1);
         assertThat(placements)
@@ -270,7 +270,7 @@ class CatalogRepositoriesIntegrationTest {
                 new CatalogBundle("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE, R1),
                 new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT, R1)));
         packageBundles.saveAll(List.of(
-                new PackageBundle("PKG_EXAMPLE", R1, "BND_PROTECTION", null, 1, null, 1),
+                new PackageBundle("PKG_EXAMPLE", R1, "BND_PROTECTION", null, 0, null, 1),
                 new PackageBundle("PKG_EXAMPLE", R1, "BND_PAYMENT_OPTIONS", null, 1, 1, 2)));
         packageBundles.save(
                 new PackageBundle("PKG_EXAMPLE", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1));
@@ -289,7 +289,7 @@ class CatalogRepositoriesIntegrationTest {
                 .extracting(PackageBundle::getBundleId, PackageBundle::getParentBundleId,
                         PackageBundle::getMinSelect, PackageBundle::getMaxSelect, PackageBundle::getDisplayOrder)
                 .containsExactlyInAnyOrder(
-                        tuple("BND_PROTECTION", null, 1, null, 1),
+                        tuple("BND_PROTECTION", null, 0, null, 1),
                         tuple("BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1),
                         tuple("BND_PAYMENT_OPTIONS", null, 1, 1, 2));
         assertThat(bundleProducts.findByPackageIdAndReleaseId("PKG_EXAMPLE", R1))
@@ -354,7 +354,7 @@ class CatalogRepositoriesIntegrationTest {
         bundles.saveAll(List.of(
                 new CatalogBundle("BND_PROTECTION", "Protection", BundleType.SERVICE, R1),
                 new CatalogBundle("BND_DEVICE_INSURANCE", "Device insurance", BundleType.SERVICE, R1)));
-        packageBundles.save(new PackageBundle("PKG_FIRST", R1, "BND_PROTECTION", null, 1, null, 1));
+        packageBundles.save(new PackageBundle("PKG_FIRST", R1, "BND_PROTECTION", null, 0, null, 1));
 
         assertRejected(() -> packageBundles.save(
                         new PackageBundle("PKG_SECOND", R1, "BND_DEVICE_INSURANCE", "BND_PROTECTION", 1, 1, 1)),
