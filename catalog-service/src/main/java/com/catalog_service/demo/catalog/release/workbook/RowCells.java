@@ -43,10 +43,6 @@ final class RowCells {
         return value(column, true);
     }
 
-    String optionalText(String column) {
-        return value(column, false);
-    }
-
     /** The text of a required fixed-value column, which must be one of the layout's choices for it. */
     String choice(String column) {
         List<String> allowed = layout.choices().get(column);
