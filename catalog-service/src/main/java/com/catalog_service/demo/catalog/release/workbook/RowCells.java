@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
+import org.apache.poi.ss.formula.SheetNameFormatter;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DateUtil;
@@ -149,6 +150,14 @@ final class RowCells {
     /** A cell in A1 notation with its sheet, quoted as Excel writes it: {@code 'Bundle Offering'!F7}. */
     static String reference(String sheet, int rowIndex, int columnIndex) {
         return new CellReference(sheet, rowIndex, columnIndex, false, false).formatAsString();
+    }
+
+    /**
+     * A whole row in Excel's notation with its sheet, quoted as Excel writes it:
+     * {@code 'Bundle Offering'!7:7}. {@code rowNumber} is 1-based, as in the row records.
+     */
+    static String rowReference(String sheet, int rowNumber) {
+        return SheetNameFormatter.format(sheet) + "!" + rowNumber + ":" + rowNumber;
     }
 
     private <T> T parse(String column, boolean required, Function<String, T> parser, String rule) {
