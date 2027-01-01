@@ -10,7 +10,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
 
-/** Admin API for products and their prices (docs/catalog-redesign.md, section 8). */
+/**
+ * Admin API for product prices (docs/catalog-redesign.md, section 8). Products themselves come
+ * only from releases.
+ */
 @RestController
 @RequestMapping("/admin/products")
 public class AdminProductController {
@@ -19,12 +22,6 @@ public class AdminProductController {
 
     public AdminProductController(AdminProductService service) {
         this.service = service;
-    }
-
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ProductResponse createProduct(@Valid @RequestBody CreateProductRequest request) {
-        return service.createProduct(request);
     }
 
     @PostMapping("/{productId}/prices")

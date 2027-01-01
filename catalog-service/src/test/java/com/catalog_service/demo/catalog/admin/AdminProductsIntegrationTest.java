@@ -12,7 +12,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,10 +34,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.catalog_service.demo.catalog.repository.ProductPriceRepository;
 
 /**
- * The products admin API end to end against Postgres 17 (docs/catalog-redesign.md, sections 8
- * and 9). Expectations come from the design document's worked example and from the product_price
+ * The price admin API end to end against Postgres 17 (docs/catalog-redesign.md, sections 8 and 9).
+ * Expectations come from the design document's worked example and from the product_price
  * constraints; stored rows are read back with plain SQL, and the price in effect at an instant
- * through {@link ProductPriceRepository#findInEffect}, which has no endpoint yet.
+ * through {@link ProductPriceRepository#findInEffect}, which has no endpoint yet. Products come
+ * only from releases, so each test inserts its products with plain SQL into one release.
  *
  * <p>The service's clock is replaced by {@link #CLOCK}, set to {@link #NOW} before each test. NOW
  * is before every fixed date used here, so those dates stay in the future (a price version may
@@ -86,110 +86,17 @@ class AdminProductsIntegrationTest {
         CLOCK.setInstant(NOW);
         jdbc.execute("""
                 TRUNCATE product_price, product_attribute, bundle_product, package_bundle,
-                         product, bundle, package RESTART IDENTITY
+                         product, bundle, package, release RESTART IDENTITY
+                """);
+        jdbc.update("""
+                INSERT INTO release (release_id, release_number, file_name, created_by)
+                VALUES ('1.0', 0, 'release-1.0.xlsx', 'test')
                 """);
     }
 
     @Test
-    void createsAProductWithItsAttributesAndAnswersWithBusinessIdsOnly() throws Exception {
-        String body = createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION",
-                 "attributes": [{"name": "RAM", "value": "8 GB"}, {"name": "Storage", "value": "256 GB"},
-                                {"name": "imageUrl", "value": "https://cdn.example/iphone17-blue.png"}]}
-                """)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.productId").value("SPEC_IPHONE_17_BLUE"))
-                .andExpect(jsonPath("$.name").value("iPhone 17 Blue"))
-                .andExpect(jsonPath("$.productType").value("SPECIFICATION"))
-                .andExpect(jsonPath("$.attributes[*].name").value(containsInAnyOrder("RAM", "Storage", "imageUrl")))
-                .andExpect(jsonPath("$.id").doesNotExist())
-                .andReturn().getResponse().getContentAsString();
-
-        Map<String, Object> product = jdbc.queryForMap(
-                "SELECT id, name, product_type, is_active FROM product WHERE product_id = 'SPEC_IPHONE_17_BLUE'");
-        assertThat(product).containsEntry("name", "iPhone 17 Blue")
-                .containsEntry("product_type", "SPECIFICATION")
-                .containsEntry("is_active", true);
-        assertThat(body).doesNotContain(product.get("id").toString());
-
-        List<Map<String, Object>> attributes = jdbc.queryForList(
-                "SELECT id, name, value FROM product_attribute WHERE product_id = 'SPEC_IPHONE_17_BLUE'");
-        assertThat(attributes).extracting(row -> row.get("name") + "=" + row.get("value"))
-                .containsExactlyInAnyOrder("RAM=8 GB", "Storage=256 GB", "imageUrl=https://cdn.example/iphone17-blue.png");
-        assertThat(attributes).allSatisfy(row -> assertThat(body).doesNotContain(row.get("id").toString()));
-    }
-
-    @Test
-    void createsAProductWithoutAttributes() throws Exception {
-        createProduct("""
-                {"productId": "PO_12_IPHONE_17", "name": "12 monthly payments", "productType": "PAYMENT"}
-                """)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.attributes", hasSize(0)));
-
-        assertThat(count("product")).isOne();
-        assertThat(count("product_attribute")).isZero();
-    }
-
-    @Test
-    void duplicateProductIdIsRejectedWith409AndTheOriginalIsKept() throws Exception {
-        createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION",
-                 "attributes": [{"name": "RAM", "value": "8 GB"}]}
-                """).andExpect(status().isCreated());
-
-        createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "Mistyped duplicate", "productType": "SERVICE",
-                 "attributes": [{"name": "RAM", "value": "16 GB"}, {"name": "Colour", "value": "Red"}]}
-                """)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("CONFLICT"))
-                .andExpect(jsonPath("$.violations", hasSize(1)))
-                .andExpect(jsonPath("$.violations[0].rule").value("DUPLICATE_PRODUCT_ID"))
-                .andExpect(jsonPath("$.violations[0].field").value("productId"));
-
-        assertThat(jdbc.queryForMap("SELECT name, product_type FROM product WHERE product_id = 'SPEC_IPHONE_17_BLUE'"))
-                .containsEntry("name", "iPhone 17 Blue").containsEntry("product_type", "SPECIFICATION");
-        assertThat(jdbc.queryForList("SELECT name || '=' || value FROM product_attribute", String.class))
-                .containsExactly("RAM=8 GB");
-    }
-
-    @Test
-    void unknownProductTypeIsRejectedWith400AndNothingIsStored() throws Exception {
-        createProduct("""
-                {"productId": "DEV_IPHONE_17", "name": "iPhone 17", "productType": "DEVICE",
-                 "attributes": [{"name": "RAM", "value": "8 GB"}]}
-                """)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.violations[0].field").value("productType"));
-
-        assertThat(count("product")).isZero();
-        assertThat(count("product_attribute")).isZero();
-    }
-
-    @Test
-    void repeatedAttributeNamesAreRejectedWith422ListingEveryRepeatAndNothingIsStored() throws Exception {
-        createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION",
-                 "attributes": [{"name": "RAM", "value": "8 GB"}, {"name": "RAM", "value": "16 GB"},
-                                {"name": "Storage", "value": "256 GB"}, {"name": "Storage", "value": "512 GB"}]}
-                """)
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.error").value("UNPROCESSABLE"))
-                .andExpect(jsonPath("$.violations[*].rule").value(
-                        containsInAnyOrder("DUPLICATE_ATTRIBUTE", "DUPLICATE_ATTRIBUTE")))
-                .andExpect(jsonPath("$.violations[*].field").value(
-                        containsInAnyOrder("attributes[1].name", "attributes[3].name")));
-
-        assertThat(count("product")).isZero();
-        assertThat(count("product_attribute")).isZero();
-    }
-
-    @Test
     void priceForAProductThatIsNotPaymentIsRejectedWith422() throws Exception {
-        createProduct("""
-                {"productId": "SRV_SCREEN_REPLACEMENT", "name": "Screen replacement", "productType": "SERVICE"}
-                """).andExpect(status().isCreated());
+        insertProduct("SRV_SCREEN_REPLACEMENT", "SERVICE");
 
         addPrice("SRV_SCREEN_REPLACEMENT", "MONTHLY", "99.00", null, JAN_1, null)
                 .andExpect(status().isUnprocessableContent())
@@ -201,9 +108,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void everyPriceRuleViolationIsListedTogether() throws Exception {
-        createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION"}
-                """).andExpect(status().isCreated());
+        insertProduct("SPEC_IPHONE_17_BLUE", "SPECIFICATION");
 
         addPrice("SPEC_IPHONE_17_BLUE", "ONE_TIME", "79900.00", 12, JAN_20, JAN_1)
                 .andExpect(status().isUnprocessableContent())
@@ -229,7 +134,7 @@ class AdminProductsIntegrationTest {
      */
     @Test
     void saleLeavesTheRegularPriceUntouchedAndTheRegularPriceIsInEffectAgainAfterIt() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
 
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null)
                 .andExpect(status().isCreated())
@@ -264,7 +169,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void regularChangeDuringASaleClosesTheRegularPriceAndLeavesTheSaleAlone() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
@@ -284,7 +189,7 @@ class AdminProductsIntegrationTest {
     @ParameterizedTest(name = "regular change added {0} the sale")
     @ValueSource(strings = { "before", "after" })
     void regularChangeScheduledAfterASaleTakesOverWhenItStarts(String order) throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
         if (order.equals("before")) {
             addPrice(PO_12, "MONTHLY", "7500.00", 12, MAR_1, null).andExpect(status().isCreated());
@@ -313,7 +218,7 @@ class AdminProductsIntegrationTest {
     })
     void saleOverlappingAnotherSaleIsRejectedWith409SaleOverlapAndNothingChanges(Instant validFrom,
             Instant validTo) throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
@@ -330,7 +235,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void salesWhereOneEndsWhenTheNextStartsAreAccepted() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
@@ -354,7 +259,7 @@ class AdminProductsIntegrationTest {
     })
     void saleOverlappingTheRegularPriceIsAcceptedAndLeavesItUntouched(Instant validFrom, Instant validTo)
             throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
         addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, validTo)
@@ -375,7 +280,7 @@ class AdminProductsIntegrationTest {
     })
     void regularPriceStartingAtOrBeforeTheOpenRegularPriceIsRejectedWith409PriceOverlapAndNothingChanges(
             Instant validFrom) throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
         addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, null)
@@ -390,7 +295,7 @@ class AdminProductsIntegrationTest {
     @Test
     void regularPriceOverlappingAClosedRegularVersionIsRejectedWith409PriceOverlapEvenDuringASale()
             throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "7500.00", 12, FEB_1, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "6300.00", 12, JAN_15_10H, JAN_20).andExpect(status().isCreated());
@@ -410,7 +315,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void saleBreakingABusinessRuleIsRejectedWith422EvenWhenItAlsoOverlapsASale() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_15, null).andExpect(status().isCreated());
         addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10).andExpect(status().isCreated());
 
@@ -431,7 +336,7 @@ class AdminProductsIntegrationTest {
     })
     void saleWithNoRegularPriceInEffectAtItsEndIsStoredWithANoRegularPriceAfterSaleWarning(Instant regularFrom)
             throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         if (regularFrom != null) {
             addPrice(PO_12, "MONTHLY", "7000.00", 12, regularFrom, null).andExpect(status().isCreated());
         }
@@ -455,7 +360,7 @@ class AdminProductsIntegrationTest {
             "2027-02-10T00:00:00Z",   // starts exactly when the sale ends
     })
     void saleWithARegularPriceInEffectAtItsEndHasNoWarning(Instant regularFrom) throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, regularFrom, null).andExpect(status().isCreated());
 
         addPrice(PO_12, "MONTHLY", "6300.00", 12, FEB_1, FEB_10)
@@ -467,7 +372,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void openEndedVersionThatStartsLaterClosesTheOpenRegularPrice() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
         addPrice(PO_12, "MONTHLY", "7500.00", 12, JAN_20, null).andExpect(status().isCreated());
@@ -490,7 +395,7 @@ class AdminProductsIntegrationTest {
     void priceBreakingAProductPriceCheckIsRejectedAndNothingChanges(String description, String chargeType,
             String amount, Integer installments, Instant validFrom, Instant validTo, int expectedStatus, String rule)
             throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
         addPrice(PO_12, chargeType, amount, installments, validFrom, validTo)
@@ -510,7 +415,7 @@ class AdminProductsIntegrationTest {
     })
     void instantWithASubMicrosecondPartIsRejectedWith400AndNothingChanges(String description, Instant validFrom,
             Instant validTo, String field) throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
 
         addPrice(PO_12, "MONTHLY", "6300.00", 12, validFrom, validTo)
@@ -525,7 +430,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void validFromBeforeNowIsRejectedWith422AndNothingIsStored() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
 
         addPrice(PO_12, "MONTHLY", "7000.00", 12, NOW.minusNanos(1_000), null)
                 .andExpect(status().isUnprocessableContent())
@@ -539,7 +444,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void validFromEqualToNowIsAccepted() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
 
         addPrice(PO_12, "MONTHLY", "7000.00", 12, NOW, null)
                 .andExpect(status().isCreated())
@@ -550,7 +455,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void omittedValidFromStartsTheVersionNowInWholeMicroseconds() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         CLOCK.setInstant(Instant.parse("2026-11-01T09:30:00.123456789Z"));
         Instant nowInMicros = Instant.parse("2026-11-01T09:30:00.123456Z");
 
@@ -565,7 +470,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void omittedValidFromClosesTheOpenRegularPriceNow() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
         CLOCK.setInstant(JAN_15_10H);
 
@@ -580,7 +485,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void omittedValidFromStartsASaleNowAndLeavesTheRegularPriceOpen() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
         addPrice(PO_12, "MONTHLY", "7000.00", 12, JAN_1, null).andExpect(status().isCreated());
         CLOCK.setInstant(JAN_15_10H);
 
@@ -597,7 +502,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void omittedValidFromStillNeedsValidToAfterNow() throws Exception {
-        createPaymentProduct(PO_12);
+        insertProduct(PO_12, "PAYMENT");
 
         addPrice(PO_12, "MONTHLY", "7000.00", 12, null, NOW)
                 .andExpect(status().isUnprocessableContent())
@@ -609,9 +514,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void validFromInThePastIsListedTogetherWithTheOtherPriceRules() throws Exception {
-        createProduct("""
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION"}
-                """).andExpect(status().isCreated());
+        insertProduct("SPEC_IPHONE_17_BLUE", "SPECIFICATION");
 
         addPrice("SPEC_IPHONE_17_BLUE", "ONE_TIME", "79900.00", 12, NOW.minusSeconds(60), NOW.minusSeconds(120))
                 .andExpect(status().isUnprocessableContent())
@@ -623,7 +526,7 @@ class AdminProductsIntegrationTest {
 
     @Test
     void zeroAmountAndOneTimeChargesAreAccepted() throws Exception {
-        createPaymentProduct("PO_OTC_IPHONE_17");
+        insertProduct("PO_OTC_IPHONE_17", "PAYMENT");
 
         addPrice("PO_OTC_IPHONE_17", "ONE_TIME", "0", null, JAN_1, null)
                 .andExpect(status().isCreated())
@@ -668,13 +571,10 @@ class AdminProductsIntegrationTest {
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
     }
 
-    private void createPaymentProduct(String productId) throws Exception {
-        createProduct("{\"productId\": \"" + productId + "\", \"name\": \"Payment option\", \"productType\": \"PAYMENT\"}")
-                .andExpect(status().isCreated());
-    }
-
-    private ResultActions createProduct(String body) throws Exception {
-        return mockMvc.perform(post("/admin/products").contentType(MediaType.APPLICATION_JSON).content(body));
+    /** A product of release 1.0, as an upload would write it. */
+    private void insertProduct(String productId, String productType) {
+        jdbc.update("INSERT INTO product (product_id, name, product_type, release_id) VALUES (?, ?, ?, '1.0')",
+                productId, productId + " name", productType);
     }
 
     /** A null {@code validFrom} leaves the field out of the request. */
