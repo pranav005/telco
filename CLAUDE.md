@@ -46,10 +46,10 @@ guessing. Don't change the design document unless asked.
 - Catalog identifiers: every catalog table's primary key is a database-generated numeric `id`
   (identity, 1000000-99999999, so 7 or 8 digits, also enforced by a `CHECK` on every table).
   Numeric ids are internal: never put them in API requests or responses, orders or events.
-  Business IDs (`PKG_...`, `BND_...`, `PO_...`)
-  are unique columns, not keys, but every reference between tables uses them (`package_id`,
-  `bundle_id`, `product_id`), never the numeric ids. Business IDs are permanent once a package is
-  ACTIVE.
+  Business IDs (`PKG_...`, `BND_...`, `PO_...`, `REL_...`)
+  are columns, not keys, but every reference between tables uses them (`package_id`,
+  `bundle_id`, `product_id`, `release_id`), never the numeric ids. Business IDs are permanent
+  once their release is rolled out.
 - Error responses: `404` unknown, `409` conflict with current state, `422` well-formed request
   that breaks a business rule (with every violation listed), `400` malformed request, `503` a
   dependency is down.
@@ -65,7 +65,7 @@ guessing. Don't change the design document unless asked.
 - Database constraints get integration tests that insert bad rows and expect the database to
   reject them.
 - Name tests after the behaviour, with the rule ID when one exists
-  (`activateFailsWhenS2BundleHasNoActiveProduct`).
+  (`rolloutFailsWhenS6PaymentProductHasNoPrice`).
 
 ## Workflow
 
