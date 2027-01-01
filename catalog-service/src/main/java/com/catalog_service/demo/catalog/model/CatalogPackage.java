@@ -7,6 +7,8 @@ import org.hibernate.annotations.SourceType;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -38,6 +40,14 @@ public class CatalogPackage {
     @Column(name = "name", nullable = false)
     private String name;
 
+    /** False: the version is live but hidden from customers (docs/catalog-redesign.md, section 1). */
+    @Column(name = "in_sales", nullable = false)
+    private boolean inSales;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subscription_type", nullable = false, length = 16)
+    private SubscriptionType subscriptionType;
+
     @Column(name = "release_id", nullable = false, updatable = false, length = 16)
     private String releaseId;
 
@@ -54,10 +64,13 @@ public class CatalogPackage {
     protected CatalogPackage() {
     }
 
-    public CatalogPackage(String packageId, int version, String name, String releaseId) {
+    public CatalogPackage(String packageId, int version, String name, boolean inSales,
+            SubscriptionType subscriptionType, String releaseId) {
         this.packageId = packageId;
         this.version = version;
         this.name = name;
+        this.inSales = inSales;
+        this.subscriptionType = subscriptionType;
         this.releaseId = releaseId;
     }
 
@@ -75,6 +88,14 @@ public class CatalogPackage {
 
     public String getName() {
         return name;
+    }
+
+    public boolean isInSales() {
+        return inSales;
+    }
+
+    public SubscriptionType getSubscriptionType() {
+        return subscriptionType;
     }
 
     public String getReleaseId() {
