@@ -38,6 +38,7 @@ import com.catalog_service.demo.catalog.model.PackageStatus;
 import com.catalog_service.demo.catalog.model.ProductAttribute;
 import com.catalog_service.demo.catalog.model.PriceKind;
 import com.catalog_service.demo.catalog.model.ProductPrice;
+import com.catalog_service.demo.catalog.model.ProductSelection;
 import com.catalog_service.demo.catalog.repository.BundleProductRepository;
 import com.catalog_service.demo.catalog.repository.CatalogBundleRepository;
 import com.catalog_service.demo.catalog.repository.CatalogPackageRepository;
@@ -287,6 +288,37 @@ class CatalogRepositoriesIntegrationTest {
                 .containsExactlyInAnyOrder(
                         tuple(new BigDecimal("349.50"), null, JAN_1, JAN_15_10H),
                         tuple(new BigDecimal("299.00"), null, JAN_15_10H, null));
+    }
+
+    @Test
+    void aProductPlacementKeepsItsSelectionThroughTheRepository() {
+        packages.save(new CatalogPackage("PKG_IPHONE_17_BLUE", "iPhone 17 Blue"));
+        bundles.saveAll(List.of(
+                new CatalogBundle("BND_IPHONE_17_BLUE_SPEC", "iPhone 17 Blue", BundleType.SPECIFICATION),
+                new CatalogBundle("BND_PAYMENT_OPTIONS", "Payment options", BundleType.PAYMENT)));
+        packageBundles.saveAll(List.of(
+                new PackageBundle("PKG_IPHONE_17_BLUE", "BND_IPHONE_17_BLUE_SPEC", null, true, 1, 1, 1),
+                new PackageBundle("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", null, true, 1, 1, 2)));
+        products.saveAll(List.of(
+                new CatalogProduct("SPEC_IPHONE_17_BLUE", "iPhone 17 Blue", CatalogProductType.SPECIFICATION),
+                new CatalogProduct("PO_OTC_IPHONE_17", "One-time payment", CatalogProductType.PAYMENT),
+                new CatalogProduct("PO_12_IPHONE_17", "12 monthly payments", CatalogProductType.PAYMENT)));
+        bundleProducts.saveAll(List.of(
+                new BundleProduct("PKG_IPHONE_17_BLUE", "BND_IPHONE_17_BLUE_SPEC", "SPEC_IPHONE_17_BLUE", 1,
+                        ProductSelection.MANDATORY),
+                new BundleProduct("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", "PO_OTC_IPHONE_17", 1,
+                        ProductSelection.DEFAULT),
+                new BundleProduct("PKG_IPHONE_17_BLUE", "BND_PAYMENT_OPTIONS", "PO_12_IPHONE_17", 2)));
+
+        assertThat(bundleProducts.findByPackageId("PKG_IPHONE_17_BLUE"))
+                .extracting(BundleProduct::getProductId, BundleProduct::getSelection)
+                .containsExactlyInAnyOrder(
+                        tuple("SPEC_IPHONE_17_BLUE", ProductSelection.MANDATORY),
+                        tuple("PO_OTC_IPHONE_17", ProductSelection.DEFAULT),
+                        tuple("PO_12_IPHONE_17", ProductSelection.OPTIONAL));
+        assertThat(jdbc.queryForList(
+                "SELECT selection FROM bundle_product ORDER BY bundle_id, display_order", String.class))
+                .containsExactly("MANDATORY", "DEFAULT", "OPTIONAL");
     }
 
     @Test

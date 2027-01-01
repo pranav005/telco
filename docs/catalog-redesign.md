@@ -38,9 +38,10 @@ with their current prices.
 | Bundle reuse | Optional: a bundle may belong to one package or be shared. Its contents, place in the tree, rules and order are always per package. |
 | Attributes | Product level only, as name/value rows. `is_active` is a column, the one universal field. |
 | Publish | Structural rules S1-S10 run when a package moves `DRAFT` to `ACTIVE`. |
-| Selection rules | On the row that places a bundle in a package (`package_bundle`): `required`, `min_select`, `max_select`, `display_order`. |
+| Selection rules | On the row that places a bundle in a package (`package_bundle`): `required`, `min_select`, `max_select`, `display_order`. On the row that places a product in a bundle (`bundle_product`): `selection`, one of `OPTIONAL` (offered, not pre-selected), `DEFAULT` (the system pre-selects it wherever it sits; the customer may remove it or pick another product instead) or `MANDATORY` (pre-selected whenever its bundle is in the order, cannot be removed). |
 | Prices | Versioned `product_price` with validity dates. `charge_type` lives there, not on `product`. No price ID is exposed. Orders send the expected amount. |
-| Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT bundles must hold them. |
+| Payment products | A PAYMENT product is anything with a charge, and the charge may be zero. Only PAYMENT products have prices. |
+| Bundle types | `SPECIFICATION`, `PAYMENT` and `SERVICE` are labels for the UI only: no publish rule depends on a bundle's type, and a package needs no particular kind of bundle. |
 | Product deactivation | Not part of this implementation. Products are not switched off individually; to stop selling, retire the package. The `is_active` column stays in the schema (always true, nothing changes it) and is reserved for a later feature. |
 | Editing ACTIVE packages | Structure is frozen once ACTIVE. A change means a new package. Prices can still change, through new price versions. |
 | Order validation | A catalog endpoint, `POST /packages/{packageId}/selections/validate`. Order-service calls it and snapshots the result; billing can re-check a selection with it, including for packages retired after the order (`includeRetired=true`). |
@@ -86,7 +87,8 @@ meanings consistently. The old `Product` entity and `/products` endpoints are re
 (section 11).
 
 Business ID prefixes: `PKG_` packages, `BND_` bundles, `SPEC_` specification products, `PO_`
-payment products, `SRV_` service products.
+payment products, `SRV_` service products. The prefixes are a naming convention only: no rule
+or lookup depends on them.
 
 ## 4. Domain model
 
@@ -118,10 +120,10 @@ The iPhone example:
 ```
 PKG_IPHONE_17_BLUE
 ├── BND_IPHONE_17_BLUE_SPEC   SPECIFICATION, required, pick exactly 1
-│   └── SPEC_IPHONE_17_BLUE       attributes: RAM, Storage, imageUrl, ...
+│   └── SPEC_IPHONE_17_BLUE       MANDATORY; attributes: RAM, Storage, imageUrl, ...
 ├── BND_PAYMENT_OPTIONS       PAYMENT, required, pick exactly 1
 │   ├── PO_OTC_IPHONE_17          ONE_TIME
-│   ├── PO_12_IPHONE_17           MONTHLY × 12
+│   ├── PO_12_IPHONE_17           MONTHLY × 12, DEFAULT
 │   ├── PO_24_IPHONE_17           MONTHLY × 24
 │   └── PO_36_IPHONE_17           MONTHLY × 36
 └── BND_DEVICE_INSURANCE      SERVICE, optional, pick exactly 1 if used
@@ -220,6 +222,7 @@ required           boolean     NOT NULL             -- must the customer pick fr
 min_select         int         NOT NULL CHECK (min_select >= 0)
 max_select         int                  CHECK (max_select IS NULL OR max_select >= min_select)
                                                     -- null = no upper limit
+CHECK (NOT required OR min_select >= 1)             -- a required bundle always needs a pick
 display_order      int         NOT NULL
 UNIQUE (package_id, bundle_id)                      -- a bundle appears once per package
 FOREIGN KEY (package_id, parent_bundle_id)
@@ -234,9 +237,24 @@ UNIQUE NULLS NOT DISTINCT (package_id, parent_bundle_id, display_order)
 How the rules read:
 
 - The row that places a bundle in the package carries that bundle's rules.
-- `min_select` and `max_select` count the bundle's **direct items** the customer picks: products,
-  plus child bundles in which at least one product is picked.
-- `required` applies whenever the bundle's parent is in play; for a top-level bundle, always.
+- `min_select` and `max_select` count **every direct item of the bundle in the order**: its
+  products, `MANDATORY` and `DEFAULT` ones included, plus child bundles in which at least one
+  product is picked. `1:2` means one or two; `1:1` over four products means exactly one of them.
+- `required` applies whenever the bundle's parent is in play; for a top-level bundle, always. A
+  required bundle is always in the order then, and its cardinality must hold. An optional bundle
+  is in play once anything in it is picked: its `MANDATORY` products must then be in the order and
+  its cardinality must hold.
+- Each product's `selection` on `bundle_product` says how it is offered in its bundle:
+  `OPTIONAL` (offered, not pre-selected), `DEFAULT` (the system pre-selects it wherever it sits,
+  in an optional bundle too; the customer may remove it or pick another product instead) or
+  `MANDATORY` (pre-selected whenever its bundle is in the order, cannot be removed; an order whose
+  bundle is in play without it fails).
+- The **pre-filled order** is what the system selects before the customer changes anything. A
+  bundle is in it when it is a required top-level bundle, a required child of a bundle in it,
+  holds a `DEFAULT` product, or has a child bundle in it (so a `DEFAULT` product inside an
+  optional bundle, at any depth, brings that bundle and its ancestors in). It holds every
+  `DEFAULT` and `MANDATORY` product of those bundles. Rule S4 makes it a valid order, so the
+  customer need not choose anything.
 - `max_select = 1` renders as radio buttons; otherwise checkboxes.
 - `NULLS NOT DISTINCT` (Postgres 15+, we run 17) makes the uniqueness also cover top-level
   bundles, whose parent is null.
@@ -251,6 +269,10 @@ package_id    varchar(64) NOT NULL
 bundle_id     varchar(64) NOT NULL
 product_id    varchar(64) NOT NULL REFERENCES product (product_id)
 display_order int         NOT NULL                  -- 12, 24, 36 months top to bottom
+selection     varchar(16) NOT NULL DEFAULT 'OPTIONAL'
+              CHECK (selection IN ('OPTIONAL', 'DEFAULT', 'MANDATORY'))
+                                                    -- how the product is offered here (section 5,
+                                                    -- "How the rules read" above)
 UNIQUE (package_id, bundle_id, product_id)
 FOREIGN KEY (package_id, bundle_id)
         REFERENCES package_bundle (package_id, bundle_id) ON DELETE CASCADE
@@ -274,8 +296,10 @@ value         varchar(1000) NOT NULL                -- 8 GB
 UNIQUE (product_id, name)                           -- no two "RAM" rows on one product
 ```
 
-Attributes are product level only. Package-level details (colour, image) go on the package's
-specification product, for example an `imageUrl` attribute pointing at object storage. Values are
+Attributes are product level only. Everything the UI shows about a package (RAM, storage, screen
+size, warranty, camera, GPS, an `imageUrl` pointing at object storage, ...) is an attribute of one
+of its products, shown with that product in `GET /packages/{packageId}`. There is no
+package-level detail field and no special product that describes the package. Values are
 strings; nothing here is used in calculations.
 
 ### `product_price` (versioned)
@@ -336,9 +360,9 @@ it. To see association rows with their package's status, join to `package` (or u
 |---|---|---|
 | S1 | The package has at least one top-level bundle. | activate |
 | S2 | Every bundle holds at least one item (a product or a child bundle), and at least `min_select` pickable items (active products, or child bundles that can be satisfied). | activate |
-| S3 | `0 ≤ min_select ≤ max_select`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
-| S4 | Exactly one top-level SPECIFICATION bundle, holding exactly one SPECIFICATION product. | activate |
-| S5 | A PAYMENT bundle holds at least one PAYMENT product. Other bundles may hold PAYMENT products or not. | activate |
+| S3 | `0 ≤ min_select ≤ max_select`; a required bundle has `min_select ≥ 1`; a bundle appears once per package; a parent is in the same package; a product is in one bundle per package, and only in bundles the package has; sibling bundle order is unique. | database |
+| S4 | In every bundle of the pre-filled order (section 5), its pre-filled direct items (its `DEFAULT` and `MANDATORY` products and its child bundles in the pre-filled order) number at least `min_select` and at most `max_select`, so the pre-filled order is valid. | activate |
+| S5 | In every bundle, the `MANDATORY` products plus the required child bundles number at most `max_select`, because all of them are in the order whenever the bundle is. | activate |
 | S6 | Every PAYMENT product in the package has a price valid at activation time. | activate |
 | S7 | All prices in the package share one currency. | activate |
 | S8 | No cycles: following `parent_bundle_id` always reaches a top-level bundle. | activate |
@@ -366,6 +390,8 @@ Guarantees:
   one, else the regular price covering now). No price ID is exposed.
 - Selection rules are included so the UI can choose radio buttons or checkboxes from the data. The
   UI only shows the rules; the validate endpoint (section 10) enforces them.
+- Each product item carries its `selection`, so the UI can pre-tick `DEFAULT` products and lock
+  `MANDATORY` ones.
 
 ```json
 {
@@ -378,7 +404,7 @@ Guarantees:
       "items": [
         { "itemType": "PRODUCT",
           "productId": "SPEC_IPHONE_17_BLUE",
-          "productType": "SPECIFICATION",
+          "productType": "SPECIFICATION", "selection": "MANDATORY",
           "attributes": { "RAM": "8 GB", "Storage": "256 GB",
                           "imageUrl": "https://cdn.example/iphone17-blue.png" } } ] },
     { "bundleId": "BND_PAYMENT_OPTIONS",
@@ -386,11 +412,11 @@ Guarantees:
       "minSelect": 1, "maxSelect": 1,
       "items": [
         { "itemType": "PRODUCT", "productId": "PO_12_IPHONE_17",
-          "productType": "PAYMENT",
+          "productType": "PAYMENT", "selection": "DEFAULT",
           "price": { "chargeType": "MONTHLY", "amount": 7000.00,
                      "currency": "INR", "installments": 12 } },
         { "itemType": "PRODUCT", "productId": "PO_24_IPHONE_17",
-          "productType": "PAYMENT",
+          "productType": "PAYMENT", "selection": "OPTIONAL",
           "price": { "chargeType": "MONTHLY", "amount": 3700.00,
                      "currency": "INR", "installments": 24 } } ] },
     { "bundleId": "BND_DEVICE_INSURANCE",
@@ -398,7 +424,7 @@ Guarantees:
       "minSelect": 1, "maxSelect": 1,
       "items": [
         { "itemType": "PRODUCT", "productId": "PO_INS_MONTHLY_IP17",
-          "productType": "PAYMENT",
+          "productType": "PAYMENT", "selection": "OPTIONAL",
           "price": { "chargeType": "MONTHLY", "amount": 299.00,
                      "currency": "INR", "installments": null } } ] }
   ]
@@ -410,7 +436,8 @@ A nested bundle is an item with `"itemType": "BUNDLE"` and its own `bundleId`, `
 
 ### `GET /packages`
 
-Active packages, summary only: `packageId`, `name`, and the specification product's `imageUrl`.
+Active packages, summary only: `packageId` and `name`. Details and images are product
+attributes, shown by `GET /packages/{packageId}`.
 
 ## 8. Admin API
 
@@ -489,10 +516,12 @@ POST /orders
 { "customerId": "...",
   "packageId": "PKG_IPHONE_17_BLUE",
   "selections": [
+    { "productId": "SPEC_IPHONE_17_BLUE" },
     { "productId": "PO_12_IPHONE_17", "expectedAmount": 7000.00 } ] }
 ```
 
-No bundle IDs are needed: a product sits in exactly one bundle per package, so its place in the
+The client sends every product of the order, `MANDATORY` products and the `DEFAULT` products the
+customer kept included; catalog never adds products itself. No bundle IDs are needed: a product sits in exactly one bundle per package, so its place in the
 tree is known from `productId` alone.
 
 ### `POST /packages/{packageId}/selections/validate`
@@ -503,7 +532,8 @@ Query parameter `includeRetired` (default `false`): when `true`, a `RETIRED` pac
 accepted, for billing's safety check, because an order placed while the package was ACTIVE stays
 valid after the package is retired. With `includeRetired=true`, validate checks only the package
 structure, which was frozen while ACTIVE: every product belongs to this package and its bundle,
-none is selected twice, and the `required`/`min_select`/`max_select` rules hold. It does not check
+none is selected twice, and the `required`/`min_select`/`max_select` rules and `MANDATORY`
+products hold. It does not check
 `is_active` or prices, `expectedAmount` must be omitted (a request with both `includeRetired=true`
 and an `expectedAmount` is `400`), and each `200` item has no price fields (`chargeType`, `amount`,
 `currency`, `installments`), because billing uses the order's own snapshot. `DRAFT` packages are
@@ -514,8 +544,12 @@ What it checks:
 1. The package is `ACTIVE` (or `RETIRED`, when `includeRetired=true`).
 2. Every selected product belongs to this package, and none is selected twice. Each one is also
    active (only when `includeRetired` is false).
-3. Walking the tree bottom-up: every bundle's picked direct items are within
-   `min_select`/`max_select`, and every `required` bundle whose parent is in play has a pick.
+3. Walking the tree bottom-up: a bundle is in play when it is required and its parent is in play
+   (a top-level required bundle always is), or when it is optional and at least one item in it is
+   picked. A bundle in play contains all its `MANDATORY` products
+   (`MANDATORY_PRODUCT_MISSING`). Every bundle's picked direct items, `MANDATORY` and `DEFAULT`
+   products included, are within `min_select`/`max_select`, and every `required` bundle whose
+   parent is in play has a pick.
 4. If `expectedAmount` is given, it equals the product's price in effect now (section 9; only when
    `includeRetired` is false).
 
@@ -523,6 +557,7 @@ Request:
 
 ```json
 { "selections": [
+    { "productId": "SPEC_IPHONE_17_BLUE" },
     { "productId": "PO_12_IPHONE_17", "expectedAmount": 7000.00 },
     { "productId": "PO_INS_MONTHLY_IP17", "expectedAmount": 299.00 } ] }
 ```
@@ -532,6 +567,9 @@ Request:
 ```json
 { "packageId": "PKG_IPHONE_17_BLUE",
   "items": [
+    { "productId": "SPEC_IPHONE_17_BLUE", "bundleId": "BND_IPHONE_17_BLUE_SPEC",
+      "productType": "SPECIFICATION", "chargeType": null, "amount": null,
+      "currency": null, "installments": null },
     { "productId": "PO_12_IPHONE_17", "bundleId": "BND_PAYMENT_OPTIONS",
       "productType": "PAYMENT", "chargeType": "MONTHLY", "amount": 7000.00,
       "currency": "INR", "installments": 12 },
@@ -539,6 +577,10 @@ Request:
       "productType": "PAYMENT", "chargeType": "MONTHLY", "amount": 299.00,
       "currency": "INR", "installments": null } ] }
 ```
+
+Only PAYMENT products have prices: an item for any other product has null price fields
+(`chargeType`, `amount`, `currency`, `installments`), and its `expectedAmount` must be omitted: a
+selection with an `expectedAmount` for a non-PAYMENT product is malformed (`400`).
 
 `404`: the package is unknown, a `DRAFT`, or `RETIRED` without `includeRetired=true`.
 
@@ -553,7 +595,7 @@ Request:
 ```
 
 Rule codes: `UNKNOWN_PRODUCT`, `INACTIVE_PRODUCT`, `DUPLICATE_PRODUCT`, `REQUIRED_BUNDLE`,
-`MIN_SELECT`, `MAX_SELECT`.
+`MANDATORY_PRODUCT_MISSING`, `MIN_SELECT`, `MAX_SELECT`.
 
 `409`: a price changed since the customer saw it:
 
@@ -634,13 +676,14 @@ review on its own.
    column; a workbook with one bad package writes nothing; export, then import, gives an
    identical package (regular prices and sales included).
 7. **`GET /packages/{packageId}` and `GET /packages`**: tree assembly, mixed item order, active
-   filtering, current prices.
+   filtering, current prices, each product's `selection`.
 8. **`POST /packages/{packageId}/selections/validate`**: one shared tree model and rule evaluator,
    tested with flat and nested fixtures, one test per rule code, plus price-change,
    no-`expectedAmount`, and `includeRetired` cases (a RETIRED package is `404` by default and
    validated with `includeRetired=true`; a DRAFT package is `404` either way; structure-only
    re-check of a retired package ignores price changes and returns no price fields;
-   `includeRetired=true` with an `expectedAmount` is `400`).
+   `includeRetired=true` with an `expectedAmount` is `400`; an `expectedAmount` on a non-PAYMENT
+   product is `400`).
 9. **Remove the old model**: `V6__drop_products.sql`, the old entity, endpoints, DTOs and tests.
 
 Then: order-service (new request, calling the validate endpoint, the snapshot), designed
@@ -669,7 +712,7 @@ separately and merged together with this work.
 - **A Redis cache** for `GET /packages` (in `Architecture.md`), invalidated on activate, retire
   and price changes.
 - **Admin authentication and authorization.**
-- **Image upload**: only an `imageUrl` attribute is stored.
+- **Image upload**: an image is only referenced, as an `imageUrl` product attribute.
 - **Package versions**: editing an ACTIVE package by activating a new version (today its
   structure is frozen).
 - **Deleting unused DRAFT packages, bundles and products**, to clean up mistyped IDs.
@@ -703,15 +746,20 @@ exactly once.
   "bundles": [
     { "bundleId": "BND_IPHONE_17_BLUE_SPEC", "name": "Specification", "type": "SPECIFICATION",
       "required": true, "minSelect": 1, "maxSelect": 1,
-      "items": [ { "productId": "SPEC_IPHONE_17_BLUE" } ] },
+      "items": [ { "productId": "SPEC_IPHONE_17_BLUE", "selection": "MANDATORY" } ] },
     { "bundleId": "BND_PAYMENT_OPTIONS", "name": "Payment options", "type": "PAYMENT",
       "required": true, "minSelect": 1, "maxSelect": 1,
-      "items": [ { "productId": "PO_12_IPHONE_17" } ] } ] }
+      "items": [ { "productId": "PO_12_IPHONE_17", "selection": "DEFAULT" } ] } ] }
 ```
 
 - `bundles` are the package's top-level bundles. A bundle's `items` hold products
-  (`{ "productId": ... }`) and nested bundles (a full bundle object), in display order: an item's
-  position in its list **is** its `display_order`, so orders can't clash (rules S3 and S10).
+  (`{ "productId": ..., "selection": ... }`) and nested bundles (a full bundle object), in display
+  order: an item's position in its list **is** its `display_order`, so orders can't clash (rules
+  S3 and S10).
+- A product item's `selection` is `OPTIONAL`, `DEFAULT` or `MANDATORY` (section 5); omitted, it is
+  `OPTIONAL`, and any other value is a `400`. It is part of the package's tree: a different
+  selection replaces the tree, the export writes it, and the canonical definition (audit hash)
+  includes it.
 - Every product an item refers to is either defined in `products` or already exists in the
   catalog.
 - `schemaVersion` is required. A new field or rule gets a new version; the server accepts the
@@ -852,14 +900,15 @@ UNIQUE (import_run_id, package_id)
     `valid_to`
   - `bundles`: `package_id`, `bundle_id`, `parent_bundle_id`, `name`, `bundle_type`, `required`,
     `min_select`, `max_select`, `position`
-  - `bundle_items`: `package_id`, `bundle_id`, `product_id`, `position`
+  - `bundle_items`: `package_id`, `bundle_id`, `product_id`, `position`, `selection`
   (`position` orders a bundle's products and child bundles together, so it maps to the item order
   of the definition.)
 - Cells: the template formats every column as Text, and the adapter accepts only text cells. A
   cell Excel stored as a number, date or boolean is rejected with its sheet, row and column and
   the message to re-enter it as text. `required` is the text `true` or `false`; `amount`,
   `installments`, `min_select`, `max_select` and `position` are text that must parse as numbers;
-  `valid_from` and `valid_to` are ISO-8601 text with an offset.
+  `valid_from` and `valid_to` are ISO-8601 text with an offset; `selection` is the text
+  `OPTIONAL`, `DEFAULT` or `MANDATORY`, and empty means `OPTIONAL`.
 - Grouping: `packages`, `bundles` and `bundle_items` rows belong to their `package_id`. A
   `products` row belongs to every package whose `bundle_items` rows reference it, so a shared
   product is written once in the workbook. `attributes` and `prices` rows attach to their
