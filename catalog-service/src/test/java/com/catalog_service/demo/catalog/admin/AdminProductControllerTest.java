@@ -25,12 +25,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.catalog_service.demo.catalog.model.CatalogProductType;
 import com.catalog_service.demo.catalog.model.ChargeType;
 import com.catalog_service.demo.catalog.model.PriceKind;
 
 /**
- * Request validation and status codes of the products admin API, with the service mocked. Every
+ * Request validation and status codes of the price admin API, with the service mocked. Every
  * error uses the {@link ApiError} shape.
  */
 @WebMvcTest(AdminProductController.class)
@@ -48,67 +47,27 @@ class AdminProductControllerTest {
     private AdminProductService service;
 
     @Test
-    void createProductReturns201WithTheProductByBusinessId() throws Exception {
-        when(service.createProduct(any())).thenReturn(new ProductResponse("SPEC_IPHONE_17_BLUE", "iPhone 17 Blue",
-                CatalogProductType.SPECIFICATION, List.of(new AttributeEntry("RAM", "8 GB"))));
-
-        postJson("/admin/products", """
-                {"productId": "SPEC_IPHONE_17_BLUE", "name": "iPhone 17 Blue", "productType": "SPECIFICATION",
-                 "attributes": [{"name": "RAM", "value": "8 GB"}]}
-                """)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.productId").value("SPEC_IPHONE_17_BLUE"))
-                .andExpect(jsonPath("$.productType").value("SPECIFICATION"))
-                .andExpect(jsonPath("$.attributes[0].name").value("RAM"))
-                .andExpect(jsonPath("$.attributes[0].value").value("8 GB"))
-                .andExpect(jsonPath("$.id").doesNotExist());
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(delimiter = '|', textBlock = """
-            blank productId     | {"productId": " ", "name": "n", "productType": "PAYMENT"}                    | productId
-            productId too long  | {"productId": "PO_01234567890123456789012345678901234567890123456789012345678901", "name": "n", "productType": "PAYMENT"} | productId
-            missing name        | {"productId": "PO_X", "productType": "PAYMENT"}                              | name
-            missing type        | {"productId": "PO_X", "name": "n"}                                           | productType
-            unknown type        | {"productId": "PO_X", "name": "n", "productType": "DEVICE"}                  | productType
-            null attribute      | {"productId": "PO_X", "name": "n", "productType": "PAYMENT", "attributes": [null]} | attributes[0]
-            blank attr name     | {"productId": "PO_X", "name": "n", "productType": "PAYMENT", "attributes": [{"name": "", "value": "v"}]} | attributes[0].name
-            missing attr value  | {"productId": "PO_X", "name": "n", "productType": "PAYMENT", "attributes": [{"name": "RAM"}]} | attributes[0].value
-            attributes as object | {"productId": "PO_X", "name": "n", "productType": "PAYMENT", "attributes": {"RAM": "8 GB"}} | attributes
-            """)
-    void invalidProductIsRejectedWith400NamingTheField(String description, String body, String field)
-            throws Exception {
-        postJson("/admin/products", body)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
-                .andExpect(jsonPath("$.violations[0].rule").value("INVALID_FIELD"))
-                .andExpect(jsonPath("$.violations[0].field").value(field));
-
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    void unknownProductTypeNamesTheAllowedValues() throws Exception {
-        postJson("/admin/products", """
-                {"productId": "PO_X", "name": "n", "productType": "DEVICE"}
+    void unknownChargeTypeNamesTheAllowedValues() throws Exception {
+        postJson("/admin/products/PO_12_IPHONE_17/prices", """
+                {"chargeType": "YEARLY", "amount": 1, "currency": "INR"}
                 """)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.violations[0].message").value("must be one of [SPECIFICATION, PAYMENT, SERVICE]"));
+                .andExpect(jsonPath("$.violations[0].message").value("must be one of [ONE_TIME, MONTHLY]"));
     }
 
     @Test
     void everyInvalidFieldIsListed() throws Exception {
-        postJson("/admin/products", """
-                {"productId": "", "attributes": [{"name": "", "value": ""}]}
+        postJson("/admin/products/PO_12_IPHONE_17/prices", """
+                {"currency": "inr", "installments": 0}
                 """)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.violations[*].field").value(containsInAnyOrder(
-                        "productId", "name", "productType", "attributes[0].name", "attributes[0].value")));
+                        "chargeType", "amount", "currency", "installments")));
     }
 
     @Test
     void unreadableJsonIsRejectedWith400() throws Exception {
-        postJson("/admin/products", "{\"productId\": ")
+        postJson("/admin/products/PO_12_IPHONE_17/prices", "{\"chargeType\": ")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.violations[0].rule").value("MALFORMED_JSON"));
@@ -133,42 +92,26 @@ class AdminProductControllerTest {
     }
 
     @Test
-    void anUnknownNestedFieldIsRejectedWith400NamingItsPath() throws Exception {
-        postJson("/admin/products", """
-                {"productId": "PO_X", "name": "n", "productType": "PAYMENT",
-                 "attributes": [{"name": "RAM", "value": "8 GB", "unit": "GB"}]}
-                """)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.violations[0].rule").value("UNKNOWN_FIELD"))
-                .andExpect(jsonPath("$.violations[0].field").value("attributes[0].unit"));
-
-        verifyNoInteractions(service);
-    }
-
-    @Test
     void conflictFromTheServiceIsReturnedAs409() throws Exception {
-        when(service.createProduct(any())).thenThrow(AdminApiException.conflict("Product PO_X already exists",
-                new Violation("DUPLICATE_PRODUCT_ID", "productId", "taken")));
+        when(service.addPrice(eq("PO_12_IPHONE_17"), any())).thenThrow(AdminApiException.conflict(
+                "Price version overlaps", new Violation("PRICE_OVERLAP", "validFrom", "overlaps")));
 
-        postJson("/admin/products", """
-                {"productId": "PO_X", "name": "n", "productType": "PAYMENT"}
-                """)
+        postJson("/admin/products/PO_12_IPHONE_17/prices", VALID_PRICE)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("CONFLICT"))
-                .andExpect(jsonPath("$.message").value("Product PO_X already exists"))
-                .andExpect(jsonPath("$.violations[0].rule").value("DUPLICATE_PRODUCT_ID"))
-                .andExpect(jsonPath("$.violations[0].field").value("productId"));
+                .andExpect(jsonPath("$.message").value("Price version overlaps"))
+                .andExpect(jsonPath("$.violations[0].rule").value("PRICE_OVERLAP"))
+                .andExpect(jsonPath("$.violations[0].field").value("validFrom"));
     }
 
     @Test
     void businessRuleViolationsFromTheServiceAreReturnedAs422WithEveryViolation() throws Exception {
-        when(service.createProduct(any())).thenThrow(AdminApiException.unprocessable("breaks rules", List.of(
-                new Violation("DUPLICATE_ATTRIBUTE", "attributes[1].name", "RAM repeated"),
-                new Violation("DUPLICATE_ATTRIBUTE", "attributes[3].name", "Storage repeated"))));
+        when(service.addPrice(eq("PO_12_IPHONE_17"), any())).thenThrow(AdminApiException.unprocessable(
+                "breaks rules", List.of(
+                        new Violation("NOT_PAYMENT_PRODUCT", null, "not a payment product"),
+                        new Violation("VALID_FROM_IN_PAST", "validFrom", "in the past"))));
 
-        postJson("/admin/products", """
-                {"productId": "PO_X", "name": "n", "productType": "PAYMENT"}
-                """)
+        postJson("/admin/products/PO_12_IPHONE_17/prices", VALID_PRICE)
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.error").value("UNPROCESSABLE"))
                 .andExpect(jsonPath("$.violations", hasSize(2)));

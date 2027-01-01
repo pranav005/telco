@@ -1,5 +1,7 @@
 package com.catalog_service.demo.catalog.model;
 
+import java.time.Instant;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -9,13 +11,13 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 /**
- * Places a bundle in a package's tree, at any depth, with its selection rules. Table
+ * Places a bundle in a package version's tree, at any depth, with its selection rules. Table
  * {@code package_bundle}. References are plain business IDs: {@code parentBundleId} is null for a
- * top-level bundle and otherwise names another bundle of the same package.
+ * top-level bundle and otherwise names another bundle of the same package version.
  */
 @Entity
-@Table(name = "package_bundle",
-        uniqueConstraints = @UniqueConstraint(name = "uq_package_bundle", columnNames = {"package_id", "bundle_id"}))
+@Table(name = "package_bundle", uniqueConstraints = @UniqueConstraint(name = "uq_package_bundle",
+        columnNames = {"package_id", "release_id", "bundle_id"}))
 public class PackageBundle {
 
     @Id
@@ -25,6 +27,10 @@ public class PackageBundle {
 
     @Column(name = "package_id", nullable = false, length = 64)
     private String packageId;
+
+    /** With {@code packageId}: the package version this row belongs to. */
+    @Column(name = "release_id", nullable = false, updatable = false, length = 16)
+    private String releaseId;
 
     @Column(name = "bundle_id", nullable = false, length = 64)
     private String bundleId;
@@ -45,12 +51,19 @@ public class PackageBundle {
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
+    @Column(name = "start_date")
+    private Instant startDate;
+
+    @Column(name = "end_date")
+    private Instant endDate;
+
     protected PackageBundle() {
     }
 
-    public PackageBundle(String packageId, String bundleId, String parentBundleId, boolean required,
-            int minSelect, Integer maxSelect, int displayOrder) {
+    public PackageBundle(String packageId, String releaseId, String bundleId, String parentBundleId,
+            boolean required, int minSelect, Integer maxSelect, int displayOrder) {
         this.packageId = packageId;
+        this.releaseId = releaseId;
         this.bundleId = bundleId;
         this.parentBundleId = parentBundleId;
         this.required = required;
@@ -89,5 +102,17 @@ public class PackageBundle {
 
     public int getDisplayOrder() {
         return displayOrder;
+    }
+
+    public String getReleaseId() {
+        return releaseId;
+    }
+
+    public Instant getStartDate() {
+        return startDate;
+    }
+
+    public Instant getEndDate() {
+        return endDate;
     }
 }

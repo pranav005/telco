@@ -40,6 +40,15 @@ public class CatalogBundle {
     @Column(name = "bundle_type", nullable = false, length = 16)
     private BundleType bundleType;
 
+    @Column(name = "release_id", nullable = false, updatable = false, length = 16)
+    private String releaseId;
+
+    @Column(name = "start_date")
+    private Instant startDate;
+
+    @Column(name = "end_date")
+    private Instant endDate;
+
     @CreationTimestamp(source = SourceType.DB)
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -47,10 +56,11 @@ public class CatalogBundle {
     protected CatalogBundle() {
     }
 
-    public CatalogBundle(String bundleId, String name, BundleType bundleType) {
+    public CatalogBundle(String bundleId, String name, BundleType bundleType, String releaseId) {
         this.bundleId = bundleId;
         this.name = name;
         this.bundleType = bundleType;
+        this.releaseId = releaseId;
     }
 
     public Long getId() {
@@ -67,6 +77,18 @@ public class CatalogBundle {
 
     public BundleType getBundleType() {
         return bundleType;
+    }
+
+    public String getReleaseId() {
+        return releaseId;
+    }
+
+    public Instant getStartDate() {
+        return startDate;
+    }
+
+    public Instant getEndDate() {
+        return endDate;
     }
 
     public Instant getCreatedAt() {
