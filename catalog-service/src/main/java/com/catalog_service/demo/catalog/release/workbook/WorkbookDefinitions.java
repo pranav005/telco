@@ -97,7 +97,7 @@ public final class WorkbookDefinitions {
         unreferenced();
         consistency();
         attributes();
-        return new Result(new ReleaseDefinition(packages, bundles(), products()), violations);
+        return new Result(new ReleaseDefinition(packages, bundles(), products(), Map.of()), violations);
     }
 
     /** Rule 1: each Offering row is a package version; a package is in one row. */
@@ -300,7 +300,7 @@ public final class WorkbookDefinitions {
         for (String productId : placedProducts) {
             ProductOfferingRow first = firstProductRows.get(productId);
             products.put(productId, new ProductDefinition(productId, first.name(), first.productType(),
-                    attributes.getOrDefault(productId, List.of())));
+                    attributes.getOrDefault(productId, List.of()), List.of()));
         }
         return products;
     }

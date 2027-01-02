@@ -66,11 +66,12 @@ class WorkbookDefinitionsTest {
                         "BND_PAYMENT", new BundleDefinition("BND_PAYMENT", "Payment options", BundleType.PAYMENT),
                         "BND_SPEC", new BundleDefinition("BND_SPEC", "Phone spec", BundleType.SPECIFICATION)),
                 Map.of(
-                        "PO_12", new ProductDefinition("PO_12", "12 payments", CatalogProductType.PAYMENT, List.of()),
-                        "PO_24", new ProductDefinition("PO_24", "24 payments", CatalogProductType.PAYMENT, List.of()),
-                        "PO_INS", new ProductDefinition("PO_INS", "Cover", CatalogProductType.SERVICE, List.of()),
+                        "PO_12", new ProductDefinition("PO_12", "12 payments", CatalogProductType.PAYMENT, List.of(), List.of()),
+                        "PO_24", new ProductDefinition("PO_24", "24 payments", CatalogProductType.PAYMENT, List.of(), List.of()),
+                        "PO_INS", new ProductDefinition("PO_INS", "Cover", CatalogProductType.SERVICE, List.of(), List.of()),
                         "SPEC_PHONE", new ProductDefinition("SPEC_PHONE", "Phone", CatalogProductType.SPECIFICATION,
-                                List.of(new Attribute("RAM", "8 GB"), new Attribute("Storage", "256 GB")))));
+                                List.of(new Attribute("RAM", "8 GB"), new Attribute("Storage", "256 GB")), List.of())),
+                Map.of());
         assertThat(result.release()).isEqualTo(expected);
         assertThat(result.release().bundles().keySet()).containsExactly("BND_INSURANCE", "BND_PAYMENT", "BND_SPEC");
         assertThat(result.release().products().keySet()).containsExactly("PO_12", "PO_24", "PO_INS", "SPEC_PHONE");
@@ -292,7 +293,7 @@ class WorkbookDefinitionsTest {
                 "bundle BND_LOOSE is in no package: its parents never lead to a package in Offering"));
         assertThat(result.release().products()).containsExactly(Map.entry("PO_SHARED",
                 new ProductDefinition("PO_SHARED", "PO_SHARED", CatalogProductType.PAYMENT,
-                        List.of(new Attribute("colour", "red")))));
+                        List.of(new Attribute("colour", "red")), List.of())));
     }
 
     @Test
