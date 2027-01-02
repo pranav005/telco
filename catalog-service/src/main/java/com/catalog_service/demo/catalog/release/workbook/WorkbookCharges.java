@@ -48,8 +48,8 @@ final class WorkbookCharges {
     private final Map<String, ProductOfferingRow> firstProductRows;
     private final Set<String> unreferencedProducts;
     private final List<Violation> violations;
-    /** The first Pricing row of each charge, which gives its terms. */
-    private final Map<String, PricingRow> firstRows = new HashMap<>();
+    /** The Pricing rows of each charge, in row order; the first gives the charge's terms. */
+    private final Map<String, List<PricingRow>> chargeRows = new HashMap<>();
     /** Row numbers of the Pricing rows with an error of their own, which are no price version. */
     private final Set<Integer> failedRows = new HashSet<>();
     /** The charges of each placed product, from its error-free Product Offering Price rows. */
@@ -66,7 +66,7 @@ final class WorkbookCharges {
         this.firstProductRows = firstProductRows;
         this.unreferencedProducts = unreferencedProducts;
         this.violations = violations;
-        rows.pricing().forEach(row -> firstRows.putIfAbsent(row.chargeId(), row));
+        rows.pricing().forEach(row -> chargeRows.computeIfAbsent(row.chargeId(), id -> new ArrayList<>()).add(row));
     }
 
     void check() {
@@ -85,9 +85,10 @@ final class WorkbookCharges {
     Map<String, ChargeDefinition> charges() {
         Map<String, ChargeDefinition> charges = new LinkedHashMap<>();
         for (String chargeId : usedCharges) {
-            PricingRow first = firstRows.get(chargeId);
-            List<PriceVersion> versions = rows.pricing().stream()
-                    .filter(row -> row.chargeId().equals(chargeId) && !failedRows.contains(row.row()))
+            List<PricingRow> charge = chargeRows.get(chargeId);
+            PricingRow first = charge.getFirst();
+            List<PriceVersion> versions = charge.stream()
+                    .filter(row -> !failedRows.contains(row.row()))
                     .map(row -> new PriceVersion(row.amount(), row.validFrom(), row.validTo(),
                             wholeRow(PRICING, row.row())))
                     .toList();
@@ -103,8 +104,8 @@ final class WorkbookCharges {
      */
     private void terms() {
         for (PricingRow row : rows.pricing()) {
-            PricingRow first = firstRows.get(row.chargeId());
-            if (row.row() == first.row()) {
+            PricingRow first = chargeRows.get(row.chargeId()).getFirst();
+            if (row == first) {
                 for (Violation violation : PriceRules.chargeTermsViolations(row.chargeType(), row.period(),
                         row.periodLength(), row.paymentCount(), row.usageUnit(), "")) {
                     violation(violation.rule(), cell(PRICING, row.row(), TERM_COLUMNS.get(violation.field())),
@@ -138,7 +139,8 @@ final class WorkbookCharges {
      * no two regular prices start at the same time and no two sales overlap.
      */
     private void versions() {
-        Map<String, List<PricingRow>> regularPrices = new HashMap<>();
+        // Regular prices by charge and start, so a repeated start is one lookup.
+        Map<String, Map<Instant, PricingRow>> regularPrices = new HashMap<>();
         Map<String, List<PricingRow>> sales = new HashMap<>();
         for (PricingRow row : rows.pricing()) {
             Instant from = effectiveFrom(row);
@@ -152,13 +154,12 @@ final class WorkbookCharges {
                 continue;
             }
             if (PriceRules.kindOf(row.validTo()) == PriceKind.REGULAR) {
-                List<PricingRow> earlier = regularPrices.computeIfAbsent(row.chargeId(), id -> new ArrayList<>());
-                first(earlier, other -> effectiveFrom(other).equals(from)).ifPresent(other -> rowError(row,
+                Map<Instant, PricingRow> starts = regularPrices.computeIfAbsent(row.chargeId(), id -> new HashMap<>());
+                Optional.ofNullable(starts.putIfAbsent(from, row)).ifPresent(other -> rowError(row,
                         PriceRules.PRICE_OVERLAP,
                         row.validFrom() == null ? wholeRow(PRICING, row.row()) : cell(PRICING, row.row(), "valid_from"),
                         "charge " + row.chargeId() + " already has a regular price starting at the same time, on row "
                                 + other.row()));
-                earlier.add(row);
             } else {
                 List<PricingRow> earlier = sales.computeIfAbsent(row.chargeId(), id -> new ArrayList<>());
                 first(earlier, other -> from.isBefore(other.validTo()) && effectiveFrom(other).isBefore(row.validTo()))
@@ -192,7 +193,7 @@ final class WorkbookCharges {
                 violation(WorkbookDefinitions.UNKNOWN_PRODUCT, cell(PRODUCT_OFFERING_PRICE, row.row(), "product_id"),
                         "product " + row.productId() + " is in no Product Offering row");
             }
-            if (!firstRows.containsKey(row.chargeId())) {
+            if (!chargeRows.containsKey(row.chargeId())) {
                 violation(PriceRules.UNKNOWN_CHARGE, cell(PRODUCT_OFFERING_PRICE, row.row(), "charge_id"),
                         "charge " + row.chargeId() + " is in no Pricing row");
             }
