@@ -5,6 +5,7 @@ import static com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.O
 import static com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.PRODUCT_ATTRIBUTES;
 import static com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.PRODUCT_OFFERING;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,7 +35,8 @@ import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLay
  *
  * <p>Each violation's {@code field} is a cell ({@code 'Bundle Offering'!A7}) or a whole row
  * ({@code 'Bundle Offering'!7:7}); each node's {@code source} is its row. Violations are listed
- * rule by rule, in the order of the rules below, and row by row within a rule.
+ * rule by rule, in the order of the rules below and then those of {@link WorkbookCharges}, and row
+ * by row within a rule.
  */
 public final class WorkbookDefinitions {
 
@@ -61,6 +63,7 @@ public final class WorkbookDefinitions {
     }
 
     private final WorkbookRows rows;
+    private final Instant now;
     private final List<Violation> violations = new ArrayList<>();
     /** The first row of each bundle and product, which gives its name and type. */
     private final Map<String, BundleOfferingRow> firstBundleRows = new HashMap<>();
@@ -77,16 +80,23 @@ public final class WorkbookDefinitions {
     /** The bundles and products placed in at least one package, in business-ID order. */
     private final Set<String> placedBundles = new TreeSet<>();
     private final Set<String> placedProducts = new TreeSet<>();
+    /** The products whose Product Offering rows are all under bundles that are in no package. */
+    private final Set<String> unreferencedProducts = new HashSet<>();
     private final Map<String, List<Attribute>> attributes = new HashMap<>();
 
-    private WorkbookDefinitions(WorkbookRows rows) {
+    private WorkbookDefinitions(WorkbookRows rows, Instant now) {
         this.rows = rows;
+        this.now = now;
         rows.bundleOfferings().forEach(row -> firstBundleRows.putIfAbsent(row.bundleId(), row));
         rows.productOfferings().forEach(row -> firstProductRows.putIfAbsent(row.productId(), row));
     }
 
-    public static Result build(WorkbookRows rows) {
-        return new WorkbookDefinitions(rows).result();
+    /**
+     * {@code now} is the upload time, in whole microseconds: a price version may not start before it,
+     * and one without {@code valid_from} starts at it.
+     */
+    public static Result build(WorkbookRows rows, Instant now) {
+        return new WorkbookDefinitions(rows, now).result();
     }
 
     private Result result() {
@@ -97,7 +107,10 @@ public final class WorkbookDefinitions {
         unreferenced();
         consistency();
         attributes();
-        return new Result(new ReleaseDefinition(packages, bundles(), products()), violations);
+        WorkbookCharges charges = new WorkbookCharges(rows, now, placedProducts, firstProductRows,
+                unreferencedProducts, violations);
+        charges.check();
+        return new Result(new ReleaseDefinition(packages, bundles(), products(charges), charges.charges()), violations);
     }
 
     /** Rule 1: each Offering row is a package version; a package is in one row. */
@@ -220,23 +233,22 @@ public final class WorkbookDefinitions {
                         + " is in no package: its parents never lead to a package in Offering");
             }
         }
-        Set<String> unreferencedProducts = new HashSet<>();
         for (ProductOfferingRow row : rows.productOfferings()) {
             if (!placedProducts.contains(row.productId()) && !unknownBundleRows.contains(row.row())) {
                 unreferencedProducts.add(row.productId());
-                unreferencedProduct(wholeRow(PRODUCT_OFFERING, row.row()), row.productId());
+                violations.add(unreferencedProduct(wholeRow(PRODUCT_OFFERING, row.row()), row.productId()));
             }
         }
         for (ProductAttributeRow row : rows.productAttributes()) {
             if (unreferencedProducts.contains(row.productId())) {
-                unreferencedProduct(wholeRow(PRODUCT_ATTRIBUTES, row.row()), row.productId());
+                violations.add(unreferencedProduct(wholeRow(PRODUCT_ATTRIBUTES, row.row()), row.productId()));
             }
         }
-        // The Product Offering Price rows of a product in unreferencedProducts are reported here too (step 6c).
+        // WorkbookCharges reports the Product Offering Price rows of these products with the same code.
     }
 
-    private void unreferencedProduct(String field, String productId) {
-        violation(UNREFERENCED_PRODUCT, field,
+    static Violation unreferencedProduct(String field, String productId) {
+        return new Violation(UNREFERENCED_PRODUCT, field,
                 "product " + productId + " is in no package: none of its bundles is in one");
     }
 
@@ -295,12 +307,12 @@ public final class WorkbookDefinitions {
         return bundles;
     }
 
-    private Map<String, ProductDefinition> products() {
+    private Map<String, ProductDefinition> products(WorkbookCharges charges) {
         Map<String, ProductDefinition> products = new LinkedHashMap<>();
         for (String productId : placedProducts) {
             ProductOfferingRow first = firstProductRows.get(productId);
             products.put(productId, new ProductDefinition(productId, first.name(), first.productType(),
-                    attributes.getOrDefault(productId, List.of())));
+                    attributes.getOrDefault(productId, List.of()), charges.chargeIds(productId)));
         }
         return products;
     }
@@ -309,11 +321,11 @@ public final class WorkbookDefinitions {
         violations.add(new Violation(rule, field, message));
     }
 
-    private static String cell(SheetLayout sheet, int row, String column) {
+    static String cell(SheetLayout sheet, int row, String column) {
         return RowCells.reference(sheet.name(), row - 1, sheet.column(column));
     }
 
-    private static String wholeRow(SheetLayout sheet, int row) {
+    static String wholeRow(SheetLayout sheet, int row) {
         return RowCells.rowReference(sheet.name(), row);
     }
 }

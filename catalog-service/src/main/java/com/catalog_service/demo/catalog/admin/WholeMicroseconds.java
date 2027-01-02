@@ -22,7 +22,9 @@ import jakarta.validation.Payload;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface WholeMicroseconds {
 
-    String message() default "must not have a part smaller than a microsecond";
+    String MESSAGE = "must not have a part smaller than a microsecond";
+
+    String message() default MESSAGE;
 
     Class<?>[] groups() default {};
 
@@ -31,7 +33,12 @@ public @interface WholeMicroseconds {
     class Validator implements ConstraintValidator<WholeMicroseconds, Instant> {
         @Override
         public boolean isValid(Instant value, ConstraintValidatorContext context) {
-            return value == null || value.getNano() % 1_000 == 0;
+            return value == null || isWhole(value);
+        }
+
+        /** True when {@code value} has no part smaller than a microsecond. */
+        public static boolean isWhole(Instant value) {
+            return value.getNano() % 1_000 == 0;
         }
     }
 }

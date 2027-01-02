@@ -18,6 +18,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.util.CellReference;
 
 import com.catalog_service.demo.catalog.admin.Violation;
+import com.catalog_service.demo.catalog.admin.WholeMicroseconds;
 import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLayout;
 
 /**
@@ -94,9 +95,19 @@ final class RowCells {
         return parse(column, required, value -> Enum.valueOf(type, value), allowed);
     }
 
+    /**
+     * An optional ISO-8601 instant in whole microseconds, the precision of {@code timestamptz}, so the
+     * instants compared across rows are the ones stored ({@link WholeMicroseconds}).
+     */
     Instant optionalInstant(String column) {
-        return parse(column, false, value -> OffsetDateTime.parse(value).toInstant(),
+        Instant instant = parse(column, false, value -> OffsetDateTime.parse(value).toInstant(),
                 "must be an ISO-8601 instant with an offset, for example 2027-01-15T10:00:00Z");
+        if (instant != null && !WholeMicroseconds.Validator.isWhole(instant)) {
+            // Quote the text as typed, as every other INVALID_VALUE does, not the instant in UTC.
+            error(WorkbookReader.INVALID_VALUE, column, "\"" + value(column, false) + "\" " + WholeMicroseconds.MESSAGE);
+            return null;
+        }
+        return instant;
     }
 
     Integer integer(String column) {
