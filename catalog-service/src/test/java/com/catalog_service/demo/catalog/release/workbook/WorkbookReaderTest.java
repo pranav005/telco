@@ -516,7 +516,7 @@ class WorkbookReaderTest {
 
         assertThat(errors(workbook.bytes())).containsExactly(
                 new Violation("INVALID_VALUE", "Pricing!I4",
-                        "\"2027-01-15T04:30:00.000000100Z\" must not have a part smaller than a microsecond"),
+                        "\"2027-01-15T10:00:00.0000001+05:30\" must not have a part smaller than a microsecond"),
                 new Violation("INVALID_VALUE", "Pricing!J4",
                         "\"2027-01-20T00:00:00.123456789Z\" must not have a part smaller than a microsecond"));
     }

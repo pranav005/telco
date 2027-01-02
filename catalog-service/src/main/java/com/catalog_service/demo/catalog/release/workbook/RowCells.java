@@ -103,7 +103,8 @@ final class RowCells {
         Instant instant = parse(column, false, value -> OffsetDateTime.parse(value).toInstant(),
                 "must be an ISO-8601 instant with an offset, for example 2027-01-15T10:00:00Z");
         if (instant != null && !WholeMicroseconds.Validator.isWhole(instant)) {
-            error(WorkbookReader.INVALID_VALUE, column, "\"" + instant + "\" " + WholeMicroseconds.MESSAGE);
+            // Quote the text as typed, as every other INVALID_VALUE does, not the instant in UTC.
+            error(WorkbookReader.INVALID_VALUE, column, "\"" + value(column, false) + "\" " + WholeMicroseconds.MESSAGE);
             return null;
         }
         return instant;
