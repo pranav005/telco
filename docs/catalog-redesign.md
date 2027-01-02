@@ -981,6 +981,8 @@ Cells: every column has one kind of cell.
 - The template has dropdowns for the columns with fixed values (`type`, `subtype`, `in_sales`,
   `subscription_type`, `selection`, `charge_type`, `period`, `usage_unit`). Checks across rows
   and sheets happen at upload.
+- A number is also within its column's range and a text within its column's length (the limits
+  of section 5), else `400 INVALID_VALUE`.
 
 How rows become package versions:
 
@@ -1013,7 +1015,8 @@ How rows become package versions:
   `subtype` equal the stored ones (`409 BUNDLE_DIFFERS`, `PRODUCT_DIFFERS`). Any other ID creates
   a new one.
 - `Product Attributes` rows belong to their `product_id`, which is in `Product Offering`
-  (`422 UNKNOWN_PRODUCT`). A new product gets exactly these attributes, written once however
+  (`422 UNKNOWN_PRODUCT`), and a product has each `attribute_name` once
+  (`422 DUPLICATE_ATTRIBUTE`). A new product gets exactly these attributes, written once however
   many packages use it. For an existing product they are left out or equal its stored attributes
   (`409 PRODUCT_DIFFERS`), because a release never changes an existing product.
 - `Pricing` rows with the same `charge_id` are the price versions of one charge, with the same
@@ -1027,7 +1030,8 @@ How rows become package versions:
   `POST /admin/products/{productId}/prices`), and one for a product that isn't PAYMENT is
   `422 NOT_PAYMENT_PRODUCT`. Its `product_id` is in `Product Offering` (`422 UNKNOWN_PRODUCT`)
   and its `charge_id` in `Pricing` (`422 UNKNOWN_CHARGE`); a charge that no product uses is
-  `422 UNREFERENCED_CHARGE`.
+  `422 UNREFERENCED_CHARGE`. A product has each charge once: a second row with the same
+  `product_id` and `charge_id` is `422 DUPLICATE_CHARGE`.
 
 ### `POST /admin/releases`
 
@@ -1047,15 +1051,15 @@ written.
      `UNKNOWN_BUNDLE`, `UNKNOWN_PRODUCT`, `UNKNOWN_CHARGE`, `UNREFERENCED_CHARGE`,
      `UNREFERENCED_BUNDLE`, `UNREFERENCED_PRODUCT`, `INCONSISTENT_BUNDLE`,
      `INCONSISTENT_PRODUCT`, `INCONSISTENT_CHARGE`, `PRICE_ON_EXISTING_PRODUCT`,
-     `NOT_PAYMENT_PRODUCT`); a row that names an existing bundle or
-     product that isn't live (`NOT_LIVE`, section 6); a product or bundle that appears twice in
-     one package version (`DUPLICATE_PRODUCT`, `DUPLICATE_BUNDLE`), for example a bundle nested
-     under two bundles that one package both uses; a bundle's `max_select` below its
-     `min_select` (`S3`); a publish rule S1, S2, S4, S5 or S7-S10 (S6 runs at rollout, section 6);
-     a `Pricing` row that fails a check of `POST /admin/products/{productId}/prices`
-     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST`, `VALID_TO_NOT_AFTER_VALID_FROM`); two
-     regular rows of one charge that start at the same `valid_from` (`PRICE_OVERLAP`) or two
-     sales of one charge that overlap (`SALE_OVERLAP`).
+     `NOT_PAYMENT_PRODUCT`, `DUPLICATE_ATTRIBUTE`, `DUPLICATE_CHARGE`); a row that names an
+     existing bundle or product that isn't live (`NOT_LIVE`, section 6); a product or bundle that
+     appears twice in one package version (`DUPLICATE_PRODUCT`, `DUPLICATE_BUNDLE`), for example
+     a bundle nested under two bundles that one package both uses; a bundle's `max_select` below
+     its `min_select` (`S3`); a publish rule S1, S2, S4, S5 or S7-S10 (S6 runs at rollout,
+     section 6); a `Pricing` row that fails a check of `POST /admin/products/{productId}/prices`
+     (`INVALID_CHARGE_TERMS`, `VALID_FROM_IN_PAST`, `VALID_TO_NOT_AFTER_VALID_FROM`); two regular
+     rows of one charge that start at the same `valid_from` (`PRICE_OVERLAP`) or two sales of one
+     charge that overlap (`SALE_OVERLAP`).
    - `409`: a package's `version` is not greater than its stored versions
      (`VERSION_NOT_NEWER`); a package is already in another open release
      (`PACKAGE_IN_OPEN_RELEASE`); a row names an existing bundle or product with a different

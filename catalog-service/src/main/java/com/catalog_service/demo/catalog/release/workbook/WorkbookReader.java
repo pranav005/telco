@@ -29,8 +29,9 @@ import com.catalog_service.demo.catalog.release.workbook.WorkbookLayout.SheetLay
  * Turns an uploaded release workbook into typed rows, or rejects it with every 400 error of
  * docs/catalog-redesign.md section 15 at once. Each error's {@code field} is the sheet, or the
  * cell in A1 notation with its sheet, quoted as Excel writes it ({@code 'Bundle Offering'!F7}).
- * Values are only parsed here: ranges and rules such as {@code version >= 1} are checked later, on
- * the package definitions.
+ * Each value is also checked against its column's range and length (section 5, such as
+ * {@code version >= 1} and {@code varchar(64)} IDs); rules across cells and rows are checked later,
+ * on the package definitions.
  */
 public final class WorkbookReader {
 
@@ -50,6 +51,12 @@ public final class WorkbookReader {
     static final int MAX_ROWS = 10_000;
 
     private static final String MALFORMED = "The workbook is malformed";
+
+    // Text sizes of the columns in V4__catalog_packages.sql.
+    private static final int ID_LENGTH = 64;
+    private static final int NAME_LENGTH = 255;
+    private static final int ATTRIBUTE_NAME_LENGTH = 100;
+    private static final int ATTRIBUTE_VALUE_LENGTH = 1000;
 
     private WorkbookReader() {
     }
@@ -178,11 +185,11 @@ public final class WorkbookReader {
 
     /** Cells are read in column order, so a row's errors are listed left to right. */
     private static OfferingRow offeringRow(RowCells cells) {
-        String packageId = cells.text("package_id");
+        String packageId = cells.text("package_id", ID_LENGTH);
         cells.choice("type");
         cells.choice("subtype");
-        String name = cells.text("name");
-        Integer version = cells.integer("version");
+        String name = cells.text("name", NAME_LENGTH);
+        Integer version = cells.integer("version", 1);
         String inSales = cells.choice("in_sales");
         return new OfferingRow(cells.rowNumber(), packageId, name, version,
                 inSales == null ? null : inSales.equals(WorkbookLayout.IN_SALES_YES),
@@ -190,41 +197,43 @@ public final class WorkbookReader {
     }
 
     private static BundleOfferingRow bundleOfferingRow(RowCells cells) {
-        String parentId = cells.text("parent_id");
-        String bundleId = cells.text("bundle_id");
+        String parentId = cells.text("parent_id", ID_LENGTH);
+        String bundleId = cells.text("bundle_id", ID_LENGTH);
         cells.choice("type");
         BundleType bundleType = cells.enumValue("subtype", BundleType.class, true);
-        return new BundleOfferingRow(cells.rowNumber(), parentId, bundleId, bundleType, cells.text("name"),
-                cells.integer("min_select"), cells.optionalInteger("max_select"), cells.integer("sort_order"));
+        return new BundleOfferingRow(cells.rowNumber(), parentId, bundleId, bundleType, cells.text("name", NAME_LENGTH),
+                cells.integer("min_select", 0), cells.optionalInteger("max_select", 0), cells.integer("sort_order"));
     }
 
     private static ProductOfferingRow productOfferingRow(RowCells cells) {
-        String bundleId = cells.text("bundle_id");
-        String productId = cells.text("product_id");
+        String bundleId = cells.text("bundle_id", ID_LENGTH);
+        String productId = cells.text("product_id", ID_LENGTH);
         cells.choice("type");
         CatalogProductType productType = cells.enumValue("subtype", CatalogProductType.class, true);
-        String name = cells.text("name");
+        String name = cells.text("name", NAME_LENGTH);
         ProductSelection selection = cells.enumValue("selection", ProductSelection.class, false);
         return new ProductOfferingRow(cells.rowNumber(), bundleId, productId, productType, name,
                 selection == null ? ProductSelection.OPTIONAL : selection, cells.integer("sort_order"));
     }
 
     private static ProductAttributeRow productAttributeRow(RowCells cells) {
-        return new ProductAttributeRow(cells.rowNumber(), cells.text("product_id"), cells.text("attribute_name"),
-                cells.text("attribute_value"));
+        return new ProductAttributeRow(cells.rowNumber(), cells.text("product_id", ID_LENGTH),
+                cells.text("attribute_name", ATTRIBUTE_NAME_LENGTH),
+                cells.text("attribute_value", ATTRIBUTE_VALUE_LENGTH));
     }
 
     /** Whether the charge terms fit the charge type is checked later ({@code INVALID_CHARGE_TERMS}). */
     private static PricingRow pricingRow(RowCells cells) {
-        return new PricingRow(cells.rowNumber(), cells.text("charge_id"),
+        return new PricingRow(cells.rowNumber(), cells.text("charge_id", ID_LENGTH),
                 cells.enumValue("charge_type", ChargeType.class, true),
-                cells.enumValue("period", ChargePeriod.class, false), cells.optionalInteger("period_length"),
-                cells.optionalInteger("payment_count"), cells.enumValue("usage_unit", UsageUnit.class, false),
-                cells.amount("amount"), cells.text("currency"), cells.optionalInstant("valid_from"),
+                cells.enumValue("period", ChargePeriod.class, false), cells.optionalInteger("period_length", 1),
+                cells.optionalInteger("payment_count", 1), cells.enumValue("usage_unit", UsageUnit.class, false),
+                cells.amount("amount"), cells.currency("currency"), cells.optionalInstant("valid_from"),
                 cells.optionalInstant("valid_to"));
     }
 
     private static ProductOfferingPriceRow productOfferingPriceRow(RowCells cells) {
-        return new ProductOfferingPriceRow(cells.rowNumber(), cells.text("product_id"), cells.text("charge_id"));
+        return new ProductOfferingPriceRow(cells.rowNumber(), cells.text("product_id", ID_LENGTH),
+                cells.text("charge_id", ID_LENGTH));
     }
 }
